@@ -94,12 +94,39 @@
     const [y, m, d] = v.split('-').map(Number);
     return new Date(y, m - 1, d, 12, 0, 0).getTime();
   }
+  // 下に短く出す。横か下にスワイプすると消える
   function toast(msg) {
+    document.querySelectorAll('.toast').forEach((x) => x.remove());
     const t = document.createElement('div');
     t.className = 'toast';
     t.textContent = msg;
     document.body.appendChild(t);
-    setTimeout(() => t.remove(), 2500);
+    let gone = false;
+    const hide = (dx, dy) => {
+      if (gone) return;
+      gone = true;
+      t.classList.remove('dragging');
+      t.classList.add('out');
+      t.style.transform = `translate(${dx}px, ${dy}px)`;
+      setTimeout(() => t.remove(), 200);
+    };
+    const timer = setTimeout(() => hide(0, 0), 1500);
+    let sx = 0, sy = 0, dragging = false;
+    t.addEventListener('pointerdown', (e) => { dragging = true; sx = e.clientX; sy = e.clientY; t.classList.add('dragging'); t.setPointerCapture(e.pointerId); });
+    t.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - sx, dy = Math.max(0, e.clientY - sy);
+      t.style.transform = `translate(${dx}px, ${dy}px)`;
+    });
+    const end = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (Math.abs(dx) > 40 || dy > 30) { clearTimeout(timer); hide(dx * 4, Math.max(0, dy) * 4); }
+      else { t.classList.remove('dragging'); t.style.transform = ''; }
+    };
+    t.addEventListener('pointerup', end);
+    t.addEventListener('pointercancel', end);
   }
   function thumbHtml(item, cls) {
     return item.photo
@@ -160,7 +187,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10k';
+  const APP_VERSION = '2026-12-10l';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -825,7 +852,23 @@
             <button type="button" class="btn sub" data-restore="${item.id}">戻す</button>
             <button type="button" class="btn danger" data-purge="${item.id}">完全に削除</button>
           </div>
-        </div>`).join('')}`;
+        </div>`).join('')}
+        <button type="button" class="btn danger purge-all" id="purgeAll">すべて完全に削除（${list.length}品）</button>`;
+    // 押し間違い防止：1回目でボタンが変わり、3秒以内にもう一度押すと消える
+    const pa = $('#purgeAll');
+    if (pa) {
+      let armed = null;
+      pa.addEventListener('click', () => {
+        if (!armed) {
+          pa.textContent = 'もう一度押すとすべて消えます';
+          armed = setTimeout(() => { armed = null; pa.textContent = `すべて完全に削除（${list.length}品）`; }, 3000);
+          return;
+        }
+        clearTimeout(armed);
+        data.items = data.items.filter((i) => !i.archived);
+        if (save()) { toast(`${list.length}品を完全に削除しました`); renderArchive(); }
+      });
+    }
     view.querySelectorAll('[data-restore]').forEach((b) => b.addEventListener('click', () => {
       const item = findItem(b.dataset.restore);
       delete item.archived;

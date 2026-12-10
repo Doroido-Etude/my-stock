@@ -254,8 +254,8 @@ a.btn { text-align: center; text-decoration: none; }
 
 /* 通知（アーカイブ・完全削除のときだけ） */
 .toast, body.has-tabs .toast {
-  left: 16px; right: 16px; transform: none; bottom: auto;
-  top: calc(84px + env(safe-area-inset-top));
+  left: 16px; right: 16px; transform: none; top: auto;
+  bottom: calc(72px + env(safe-area-inset-bottom));
   background: var(--main-soft); color: var(--main); border: 2px solid var(--main);
   border-radius: 14px; padding: 16px 20px; font-size: 17px; font-weight: bold; text-align: center;
   box-shadow: 0 6px 18px rgba(0,0,0,.15); max-width: 600px; margin: 0 auto; z-index: 60;
@@ -268,3 +268,8 @@ a.btn { text-align: center; text-decoration: none; }
 .check-line { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
 .check-line input { width: auto; margin: 0; }
 #famMsg:empty { display: none; }
+
+.toast { touch-action: none; transition: transform .2s, opacity .2s; }
+.toast.dragging { transition: none; }
+.toast.out { opacity: 0; }
+.purge-all { margin-top: 16px; }
