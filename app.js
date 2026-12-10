@@ -140,6 +140,12 @@
     tabs.hidden = !!back;
     document.body.classList.toggle('has-tabs', !back);
     tabs.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (tab || 'home')));
+    if (!back) {
+      const n = activeItems().filter((i) => describe(i).level).length;
+      const badge = $('#listBadge');
+      badge.textContent = n;
+      badge.hidden = n === 0;
+    }
     addBtn.hidden = showAdd === undefined ? !!back : !showAdd;
     document.title = back ? `${title} - ${APP_NAME}` : APP_NAME;
   }
@@ -189,8 +195,6 @@
       view.innerHTML = `<div class="empty">まだ商品がありません。<br>右下の「＋」から登録してください。</div>${creditHtml()}`;
       return;
     }
-    const rows = sortedRows(activeItems());
-    const soon = rows.filter((r) => r.d.level);
     const mode = localStorage.getItem(GROUP_MODE) === 'cat' ? 'cat' : 'loc';
     const groups = groupsOf(mode);
     const tile = (href, label, items) => {
@@ -204,8 +208,6 @@
       </a>`;
     };
     view.innerHTML = `
-      <h2 class="sec">そろそろなくなりそう</h2>
-      ${soon.length ? soon.map(({ item, d }) => cardHtml(item, d)).join('') : '<p class="note calm">1週間以内になくなりそうなものはありません。</p>'}
       <div class="sec-row">
         <h2 class="sec">見る</h2>
         <div class="seg" role="tablist">
@@ -234,6 +236,29 @@
     view.innerHTML = items.length
       ? sortedRows(items).map(({ item, d }) => cardHtml(item, d)).join('')
       : '<div class="empty">ここには商品がありません。</div>';
+  }
+
+  // ---------- 買い物リスト ----------
+  function renderShopping() {
+    setHeader('買い物リスト', false, false, 'list');
+    rememberList();
+    const rows = sortedRows(activeItems()).filter((r) => r.d.level);
+    if (rows.length === 0) {
+      view.innerHTML = `<div class="empty">1週間以内になくなりそうなものはありません。</div>${creditHtml()}`;
+      return;
+    }
+    // 種類ごとにまとめる（なくなる日が近い順のまま）
+    const groups = new Map();
+    rows.forEach((r) => {
+      const c = L.categoryById(r.item.category);
+      if (!groups.has(c.id)) groups.set(c.id, { c, rows: [] });
+      groups.get(c.id).rows.push(r);
+    });
+    view.innerHTML = `<p class="note">なくなった・1週間以内になくなりそうなもの ${rows.length}品</p>` +
+      Array.from(groups.values()).map((g) => `
+        <h2 class="sec">${esc(g.c.name)}</h2>
+        ${g.rows.map(({ item, d }) => cardHtml(item, d).replace('<div class="name">', item.usual ? '<div class="usual-mark">★ いつもの</div><div class="name">' : '<div class="name">')).join('')}`).join('') +
+      creditHtml();
   }
 
   // ---------- いつもの ----------
@@ -912,6 +937,7 @@
     else if (h === 'new') renderForm(null);
     else if (h.startsWith('new/')) renderForm(null, h.slice(4));
     else if (h === 'usual') renderUsual();
+    else if (h === 'list') renderShopping();
     else if (h === 'check') renderCheck();
     else if (h.startsWith('edit/')) renderForm(h.slice(5));
     else if (h === 'group/all') renderGroup('all', '');
