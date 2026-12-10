@@ -39,11 +39,19 @@
   function save() {
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
+      cloudPush();
       return true;
     } catch (e) {
       alert('保存できませんでした。端末の保存容量がいっぱいの可能性があります。写真を減らしてください。');
       return false;
     }
+  }
+  // 家族で共有中なら、変わった分だけクラウドへ送る（save より先に宣言しておく）
+  const C = window.StockCloud;
+  const cloud = { user: null, houseId: null, house: null, ready: !(C && C.available), msg: '' };
+  function cloudPush() {
+    if (!cloud.houseId) return;
+    C.push(data).catch((e) => { cloud.msg = C.message(e); });
   }
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   // 「いつもの／NG」を item.mark にまとめる（前の版の item.usual と NG一覧から移す）
@@ -152,7 +160,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10i';
+  const APP_VERSION = '2026-12-10j';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -729,15 +737,17 @@
 <span style="margin:15px 15px 15px 15px"><a href="https://developer.yahoo.co.jp/sitemap/">Webサービス by Yahoo! JAPAN</a></span>
 <!-- End Yahoo! JAPAN Web Services Attribution Snippet -->`;
   const RELAY_CODE_URL = 'https://github.com/Doroido-Etude/my-stock/blob/main/relay/yahoo-relay.gs';
-  function loadRelay() {
+  function localRelay() {
     try { return JSON.parse(localStorage.getItem(RELAY_KEY)) || {}; } catch (e) { return {}; }
   }
+  // 共有中は家の設定を使う
+  function loadRelay() { return cloud.houseId ? (data.relay || {}) : localRelay(); }
   function renderRelay() {
     setHeader('調べ先の設定', true);
     const k = loadRelay();
     view.innerHTML = `
       <form class="panel" id="keyForm">
-        <p class="note">バーコードから商品名と写真を調べるのに、Yahoo!ショッピングの商品検索（無料）を、自分のGoogleアカウントに置いた中継を通して使います。ここに入れた内容はこの端末の中だけに保存され、GitHubには載りません。</p>
+        <p class="note">バーコードから商品名と写真を調べるのに、Yahoo!ショッピングの商品検索（無料）を、自分のGoogleアカウントに置いた中継を通して使います。${cloud.houseId ? 'ここに入れた内容は家の人と共有されます。' : 'ここに入れた内容はこの端末の中だけに保存され、GitHubには載りません。'}</p>
         <label for="relayUrl">中継のURL（/exec で終わるもの）</label>
         <input id="relayUrl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(k.url || '')}" placeholder="https://script.google.com/macros/s/…/exec">
         <label for="relayToken">合言葉（中継の TOKEN と同じもの）</label>
@@ -760,7 +770,7 @@
     const read = () => ({ url: $('#relayUrl').value.trim(), token: $('#relayToken').value.trim() });
     $('#keyForm').addEventListener('submit', (ev) => {
       ev.preventDefault();
-      localStorage.setItem(RELAY_KEY, JSON.stringify(read()));
+      if (cloud.houseId) { data.relay = read(); save(); } else localStorage.setItem(RELAY_KEY, JSON.stringify(read()));
       location.replace('#settings');
     });
     $('#relayTest').addEventListener('click', async () => {
@@ -782,11 +792,12 @@
   function renderSettings() {
     setHeader('設定', true);
     view.innerHTML = `
+      <a class="panel menu-link" href="#family"><b>家族で共有</b><span class="note">${esc(familyStatus())}</span></a>
       <a class="panel menu-link" href="#categories"><b>種類の編集</b><span class="note">${L.getCategories().length}種類・追加や名前の変更、目安の日数</span></a>
       <a class="panel menu-link" href="#archive"><b>アーカイブ</b><span class="note">${data.items.filter((i) => i.archived).length}品・戻す、完全に削除する</span></a>
       <a class="panel menu-link" href="#relay"><b>調べ先の設定</b><span class="note">バーコードで商品を調べる用：${loadRelay().url ? '設定済み' : '未設定'}</span></a>
       <details class="panel"><summary><b>データのバックアップ</b></summary>
-        <p class="note">データはこの端末のブラウザの中だけに保存されています。機種変更やブラウザのデータ削除の前に書き出してください。</p>
+        ${cloud.houseId ? '' : '<p class="note">データはこの端末のブラウザの中だけに保存されています。機種変更やブラウザのデータ削除の前に書き出してください。</p>'}
         <button class="btn sub" id="exportBtn">ファイルに書き出す</button>
         <label class="btn sub" style="text-align:center;color:var(--main)">ファイルから読みこむ
           <input id="importInput" type="file" accept="application/json,.json" hidden>
@@ -912,6 +923,208 @@
     });
   }
 
+  // ---------- 家族で共有 ----------
+  function familyStatus() {
+    if (!(C && C.available)) return '準備中';
+    if (!cloud.ready) return '読みこみ中…';
+    if (!cloud.user) return 'ログインしていません';
+    if (!cloud.houseId) return 'まだ家に入っていません';
+    return cloud.house ? `「${cloud.house.name}」で共有中（${(cloud.house.members || []).length}人）` : '共有中';
+  }
+
+  // 家のデータを受け取って、手元に反映する
+  function startSync(houseId) {
+    cloud.houseId = houseId;
+    C.subscribe(houseId, ({ house, items, fromOthers }) => {
+      cloud.house = house;
+      data.items = items;
+      if (Array.isArray(house.categories) && house.categories.length) data.categories = house.categories;
+      data.catVersion = house.catVersion || data.catVersion;
+      data.markVersion = house.markVersion || data.markVersion;
+      data.relay = house.relay || null;
+      L.setCategories(data.categories);
+      try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* 次の保存で書く */ }
+      if (fromOthers) rerender();
+    }, (e) => {
+      // 家から外された・家が無くなったとき
+      C.stop();
+      cloud.houseId = null;
+      cloud.house = null;
+      cloud.msg = e && e.code === 'not-found' ? '家が見つかりませんでした。' : C.message(e);
+      rerender();
+    });
+  }
+
+  // 入力中やカメラ使用中の画面は書きかえない
+  function rerender() {
+    const h = location.hash;
+    if (/^#(new|edit\/|categories|relay)/.test(h)) return;
+    const a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+    if (document.querySelector('.scanner')) return;
+    const y = window.scrollY;
+    route();
+    window.scrollTo(0, y);
+  }
+
+  if (C && C.available) {
+    C.onAuth(async (user) => {
+      cloud.user = user;
+      if (!user) { C.stop(); cloud.houseId = null; cloud.house = null; }
+      else if (!cloud.houseId) {
+        try {
+          const hid = await C.myHouseId();
+          if (hid) startSync(hid);
+        } catch (e) { cloud.msg = C.message(e); }
+      }
+      cloud.ready = true;
+      if (location.hash === '#family') route();
+      else if (location.hash === '#settings') rerender();
+    });
+  }
+
+  function renderFamily() {
+    setHeader('家族で共有', true);
+    const msg = cloud.msg;
+    cloud.msg = '';
+    const msgHtml = `<p id="famMsg" class="note warn-text">${esc(msg)}</p>`;
+    if (!(C && C.available)) {
+      view.innerHTML = `<div class="panel"><p>共有の準備（Firebaseの設定）がまだです。</p></div>`;
+      return;
+    }
+    if (!cloud.ready) { view.innerHTML = '<div class="panel"><p>読みこみ中…</p></div>'; return; }
+    const say = (t) => { $('#famMsg').textContent = t; };
+    const busy = async (btn, fn) => {
+      btn.disabled = true;
+      try { await fn(); } catch (e) { say(e.code === 'nocode' || e.code === 'expired' ? e.message : C.message(e)); }
+      btn.disabled = false;
+    };
+
+    // ログイン前
+    if (!cloud.user) {
+      view.innerHTML = `
+        <form class="panel" id="loginForm">
+          <label for="famEmail">メールアドレス</label>
+          <input id="famEmail" type="email" autocomplete="username" autocapitalize="off" spellcheck="false">
+          <label for="famPw">パスワード（6文字以上）</label>
+          <input id="famPw" type="password" autocomplete="current-password">
+          <button class="btn" type="submit" id="loginBtn">ログイン</button>
+          <button class="btn sub" type="button" id="signupBtn">新しく登録</button>
+          <button class="btn sub" type="button" id="resetBtn">パスワードを忘れた</button>
+          ${msgHtml}
+        </form>`;
+      const email = () => $('#famEmail').value.trim();
+      const pw = () => $('#famPw').value;
+      $('#loginForm').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        busy($('#loginBtn'), () => C.signIn(email(), pw()));
+      });
+      $('#signupBtn').addEventListener('click', (ev) => busy(ev.currentTarget, () => C.signUp(email(), pw())));
+      $('#resetBtn').addEventListener('click', (ev) => busy(ev.currentTarget, async () => {
+        if (!email()) { say('メールアドレスを入れてください。'); return; }
+        await C.resetPassword(email());
+        say('パスワードを決め直すメールを送りました。');
+      }));
+      return;
+    }
+
+    const account = `
+      <div class="panel">
+        <p class="note">${esc(cloud.user.email || '')} でログイン中</p>
+        <button class="btn sub" id="logoutBtn">ログアウト</button>
+      </div>`;
+    const bindLogout = () => $('#logoutBtn').addEventListener('click', (ev) => busy(ev.currentTarget, async () => {
+      await C.signOut();
+      cloud.user = null; cloud.houseId = null; cloud.house = null;
+      renderFamily();
+    }));
+
+    // ログインしたが、まだ家に入っていない
+    if (!cloud.houseId) {
+      view.innerHTML = `
+        <form class="panel" id="createForm">
+          <h2>家を作る</h2>
+          <label for="houseName">家の名前</label>
+          <input id="houseName" value="わが家" maxlength="20">
+          <button class="btn" type="submit" id="createBtn">作る（この端末の商品を入れる）</button>
+        </form>
+        <form class="panel" id="joinForm">
+          <h2>招待コードで入る</h2>
+          <input id="joinCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="招待コード" class="code-input">
+          <label class="check-line"><input type="checkbox" id="joinBring"> この端末の商品も入れる</label>
+          <button class="btn" type="submit" id="joinBtn">入る</button>
+        </form>
+        ${msgHtml}
+        ${account}`;
+      $('#createForm').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        busy($('#createBtn'), async () => {
+          const hid = await C.createHouse($('#houseName').value.trim(), Object.assign({}, data, { relay: localRelay().url ? localRelay() : null }));
+          startSync(hid);
+          renderFamily();
+        });
+      });
+      $('#joinForm').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        busy($('#joinBtn'), async () => {
+          const hid = await C.joinHouse($('#joinCode').value);
+          if ($('#joinBring').checked) await C.uploadItems(hid, data.items);
+          startSync(hid);
+          renderFamily();
+        });
+      });
+      bindLogout();
+      return;
+    }
+
+    // 家に入っている
+    const h = cloud.house || {};
+    const members = Object.values(h.memberInfo || {}).map((m) => `<li>${esc(m.email || '')}</li>`).join('');
+    const exp = h.inviteExpires && h.inviteExpires.toMillis ? h.inviteExpires.toMillis() : 0;
+    const codeHtml = (code, until) => `
+      <p class="invite-code">${esc(code)}</p>
+      <p class="note" style="text-align:center">${fmtDate(until)} ${String(new Date(until).getHours()).padStart(2, '0')}:${String(new Date(until).getMinutes()).padStart(2, '0')} まで</p>
+      <button class="btn sub" type="button" id="shareCode">${navigator.share ? '送る' : 'コピーする'}</button>`;
+    view.innerHTML = `
+      <div class="panel">
+        <h2>${esc(h.name || 'わが家')}</h2>
+        <ul class="member-list">${members}</ul>
+      </div>
+      <div class="panel">
+        <h2>招待コード</h2>
+        <div id="codeBox">${h.inviteCode && exp > Date.now() ? codeHtml(h.inviteCode, exp) : ''}</div>
+        <button class="btn" id="inviteBtn">${h.inviteCode && exp > Date.now() ? '新しいコードを出す' : 'コードを出す'}</button>
+      </div>
+      ${msgHtml}
+      ${account}
+      <div class="panel"><button class="btn sub" id="leaveBtn">家から抜ける</button></div>`;
+    const bindShare = (code) => {
+      const b = $('#shareCode');
+      if (!b) return;
+      b.addEventListener('click', async () => {
+        const url = location.href.split('#')[0] + '#family';
+        const text = `my-stock の招待コード：${code}`;
+        try {
+          if (navigator.share) await navigator.share({ title: 'my-stock', text, url });
+          else { await navigator.clipboard.writeText(`${text}\n${url}`); b.textContent = 'コピーしました'; }
+        } catch (e) { /* 閉じただけ */ }
+      });
+    };
+    if (h.inviteCode && exp > Date.now()) bindShare(h.inviteCode);
+    $('#inviteBtn').addEventListener('click', (ev) => busy(ev.currentTarget, async () => {
+      const r = await C.createInvite(cloud.houseId);
+      $('#codeBox').innerHTML = codeHtml(r.code, r.expires);
+      $('#inviteBtn').textContent = '新しいコードを出す';
+      bindShare(r.code);
+    }));
+    $('#leaveBtn').addEventListener('click', (ev) => busy(ev.currentTarget, async () => {
+      await C.leaveHouse(cloud.houseId);
+      cloud.houseId = null; cloud.house = null;
+      renderFamily();
+    }));
+    bindLogout();
+  }
+
   // ---------- 画面切りかえ ----------
   function route() {
     const h = location.hash.replace(/^#/, '');
@@ -931,12 +1144,13 @@
     else if (h === 'categories') renderCategories();
     else if (h === 'archive') renderArchive();
     else if (h === 'relay') renderRelay();
+    else if (h === 'family') renderFamily();
     else renderHome();
   }
   // 戻るボタン：1つ上の画面へ
   function parentOf(h) {
     if (h.startsWith('#edit/')) return `#item/${h.slice(6)}`;
-    if (h === '#categories' || h === '#relay' || h === '#archive') return '#settings';
+    if (h === '#categories' || h === '#relay' || h === '#archive' || h === '#family') return '#settings';
     if (h.startsWith('#item/') || h === '#new' || h.startsWith('#new/')) return sessionStorage.getItem(LAST_LIST) || '#';
     return '#';
   }

@@ -1,0 +1,54 @@
+rules_version = '2';
+
+// my-stock 用 Cloud Firestore のセキュリティルール
+// ・家（houses）のメンバーだけが、その家と商品を読み書きできる
+// ・家に入るには、有効期限内の招待コードが必要
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function memberOf(houseId) {
+      return signedIn()
+        && request.auth.uid in get(/databases/$(database)/documents/houses/$(houseId)).data.members;
+    }
+
+    // 自分がどの家に入っているか
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // 招待コード → 家のID（ログインしていれば1件ずつ読める。一覧は不可）
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow create: if memberOf(request.resource.data.houseId);
+      allow update: if memberOf(resource.data.houseId) && memberOf(request.resource.data.houseId);
+      allow delete: if memberOf(resource.data.houseId);
+    }
+
+    match /houses/{houseId} {
+      // 新しい家は、作った本人だけがメンバー
+      allow create: if signedIn()
+        && request.resource.data.members == [request.auth.uid];
+
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+
+      // メンバーは自由に更新できる。
+      // メンバー以外は、有効な招待コードを添えて「自分をメンバーに加える」ことだけできる。
+      allow update: if signedIn() && (
+        request.auth.uid in resource.data.members
+        || (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'memberInfo', 'joinWith'])
+          && request.resource.data.members.toSet() == resource.data.members.toSet().union([request.auth.uid].toSet())
+          && request.resource.data.joinWith == resource.data.inviteCode
+          && resource.data.inviteExpires > request.time
+        )
+      );
+
+      match /items/{itemId} {
+        allow read, write: if memberOf(houseId);
+      }
+    }
+  }
+}
