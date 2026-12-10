@@ -46,6 +46,26 @@
     }
   }
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  // 「いつもの／NG」を item.mark にまとめる（前の版の item.usual と NG一覧から移す）
+  function initMarks() {
+    if ((data.markVersion || 0) >= 1) return;
+    const added = [];
+    data.items.forEach((item) => {
+      if (item.mark === undefined) item.mark = item.usual ? 'usual' : '';
+      delete item.usual;
+      (Array.isArray(item.ng) ? item.ng : []).forEach((n) => {
+        added.push({ id: uid(), createdAt: Date.now(), events: [], name: n.name, jan: n.jan || '', photo: n.photo || '',
+          category: item.category, location: item.location, mark: 'ng', ngMemo: n.memo || '' });
+      });
+      delete item.ng;
+    });
+    data.items = data.items.concat(added);
+    data.markVersion = 1;
+    try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* 次の保存で書く */ }
+  }
+  initMarks();
+  const isUsual = (i) => i.mark === 'usual';
+  const isNg = (i) => i.mark === 'ng';
   const findItem = (id) => data.items.find((i) => i.id === id);
   // アーカイブしていない商品だけ
   const activeItems = () => data.items.filter((i) => !i.archived);
@@ -130,6 +150,7 @@
   const addBtn = $('#addBtn');
   const menuBtn = $('#menuBtn');
   const APP_NAME = 'my-stock';
+  const APP_VERSION = '2026-12-10e';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -141,7 +162,7 @@
     document.body.classList.toggle('has-tabs', !back);
     tabs.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (tab || 'home')));
     if (!back) {
-      const n = activeItems().filter((i) => describe(i).level).length;
+      const n = activeItems().filter((i) => !isNg(i) && describe(i).level).length;
       const badge = $('#listBadge');
       badge.textContent = n;
       badge.hidden = n === 0;
@@ -155,6 +176,7 @@
       <a class="card ${d.level}" href="#item/${item.id}">
         ${thumbHtml(item, 'thumb')}
         <div class="info">
+          ${isUsual(item) ? '<div class="usual-mark">★ いつもの</div>' : ''}${isNg(item) ? '<div class="ng-mark">✗ NG（買わない）</div>' : ''}
           <div class="name">${esc(item.name)}</div>
           <div class="meta">${esc(item.location || '置き場所なし')} ・ ${esc(L.categoryById(item.category).name)}</div>
           <div class="when">${esc(d.when)}</div>
@@ -217,7 +239,6 @@
       </div>
       <div class="tiles">
         ${groups.map((g) => tile(groupHref(mode, g.key), g.label, g.items)).join('')}
-        ${tile('#group/all', 'すべて', activeItems())}
       </div>
       ${creditHtml()}`;
     view.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
@@ -242,7 +263,7 @@
   function renderShopping() {
     setHeader('買い物リスト', false, false, 'list');
     rememberList();
-    const rows = sortedRows(activeItems()).filter((r) => r.d.level);
+    const rows = sortedRows(activeItems().filter((i) => !isNg(i))).filter((r) => r.d.level);
     if (rows.length === 0) {
       view.innerHTML = `<div class="empty">1週間以内になくなりそうなものはありません。</div>${creditHtml()}`;
       return;
@@ -257,7 +278,7 @@
     view.innerHTML = `<p class="note">なくなった・1週間以内になくなりそうなもの ${rows.length}品</p>` +
       Array.from(groups.values()).map((g) => `
         <h2 class="sec">${esc(g.c.name)}</h2>
-        ${g.rows.map(({ item, d }) => cardHtml(item, d).replace('<div class="name">', item.usual ? '<div class="usual-mark">★ いつもの</div><div class="name">' : '<div class="name">')).join('')}`).join('') +
+        ${g.rows.map(({ item, d }) => cardHtml(item, d)).join('')}`).join('') +
       creditHtml();
   }
 
@@ -272,7 +293,7 @@
   function renderUsual() {
     setHeader('いつもの', false, false, 'usual');
     rememberList();
-    const items = activeItems().filter((i) => i.usual);
+    const items = activeItems().filter(isUsual);
     if (items.length === 0) {
       view.innerHTML = `<div class="empty">「いつもの」はまだありません。<br>商品のページで「☆ いつものにする」を押すと、ここに集まります。</div>${creditHtml()}`;
       return;
@@ -309,6 +330,14 @@
     $('#chkJan').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); go($('#chkJan').value.trim()); } });
   }
 
+  // 名前と種類が近い「いつもの」を探す
+  function usualMatches(name, categoryId, exceptId) {
+    return activeItems().filter((i) => isUsual(i) && i.id !== exceptId).map((i) => ({
+      i,
+      score: (categoryId && L.categoryById(i.category).id === categoryId ? 5 : 0) + L.similarity(name, i.name),
+    })).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 3).map((x) => x.i);
+  }
+
   async function checkJan(jan, out) {
     const B = window.StockBarcode;
     if (!B.validJan(jan)) { out.innerHTML = '<div class="verdict ng">JANコードの形が正しくありません。</div>'; return; }
@@ -321,19 +350,17 @@
       out.innerHTML = `<div class="verdict info">アーカイブ中の商品です</div>${itemBlock(same)}<a class="btn sub" href="#archive">アーカイブを開く</a>`;
       return;
     }
-    if (same) {
-      out.innerHTML = same.usual
-        ? `<div class="verdict ok">✓ いつものです</div>${itemBlock(same)}<a class="btn" href="#item/${same.id}">買ったので記録する</a>`
-        : `<div class="verdict info">登録済みの商品です（「いつもの」には未設定）</div>${itemBlock(same)}<a class="btn" href="#item/${same.id}">商品を開く</a>`;
+    if (same && isNg(same)) {
+      const alt = usualMatches(same.name, L.categoryById(same.category).id, same.id);
+      out.innerHTML = `<div class="verdict ng">✗ NGです（前に買ってダメだったもの）</div>${itemBlock(same)}
+        ${same.ngMemo ? `<p class="panel note">メモ：${esc(same.ngMemo)}</p>` : ''}
+        ${alt.length ? `<h2 class="sec">うちの「いつもの」はこちら</h2><div class="usual-grid">${alt.map(usualCardHtml).join('')}</div>` : ''}`;
       return;
     }
-    // 2. NGに入っている商品
-    const ngOwner = activeItems().find((i) => (i.ng || []).some((n) => n.jan === jan));
-    if (ngOwner) {
-      const n = ngOwner.ng.find((x) => x.jan === jan);
-      out.innerHTML = `<div class="verdict ng">✗ NGです：${esc(n.name)}</div>
-        ${n.memo ? `<p class="panel note">メモ：${esc(n.memo)}</p>` : ''}
-        <h2 class="sec">買うのはこちら</h2>${itemBlock(ngOwner)}`;
+    if (same) {
+      out.innerHTML = isUsual(same)
+        ? `<div class="verdict ok">✓ いつものです</div>${itemBlock(same)}<a class="btn" href="#item/${same.id}">買ったので記録する</a>`
+        : `<div class="verdict info">登録済みの商品です（「いつもの」には未設定）</div>${itemBlock(same)}<a class="btn" href="#item/${same.id}">商品を開く</a>`;
       return;
     }
     // 3. 登録されていない商品：Yahoo!で名前とジャンルを調べ、似ている「いつもの」を探す
@@ -349,10 +376,7 @@
     let matches = [];
     if (found) {
       const g = L.guessCategory(found.genre, found.rawName || found.name);
-      matches = activeItems().filter((i) => i.usual).map((i) => ({
-        i,
-        score: (g && L.categoryById(i.category).id === g.id ? 5 : 0) + L.similarity(found.rawName || found.name, i.name),
-      })).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 3).map((x) => x.i);
+      matches = usualMatches(found.rawName || found.name, g ? g.id : null);
     }
     if (matches.length) {
       out.innerHTML = `<div class="verdict warn">⚠ いつものと違う商品かもしれません</div>${scannedHtml}
@@ -375,10 +399,16 @@
     const p = d.p;
     const estHint = p.status === 'ok' ? L.roundHalf(p.estimate) : 0;
     const evs = L.sortedEvents(item).slice().reverse();
-    const ng = item.ng || [];
     view.innerHTML = `
       ${item.photo ? `<img class="hero" src="${esc(item.photo)}" alt="">` : ''}
-      <button type="button" class="usual-toggle ${item.usual ? 'on' : ''}" id="usualBtn">${item.usual ? '★ いつもの（うちで買うのはこれ）' : '☆ 「いつもの」にする'}</button>
+      <div class="mark-seg" role="radiogroup" aria-label="この商品の印">
+        <button type="button" data-mark="usual" class="usual ${isUsual(item) ? 'on' : ''}">★ いつもの</button>
+        <button type="button" data-mark="" class="plain ${!item.mark ? 'on' : ''}">ふつう</button>
+        <button type="button" data-mark="ng" class="ng ${isNg(item) ? 'on' : ''}">✗ NG</button>
+      </div>
+      <p class="note mark-help">${isUsual(item) ? 'うちで買うのはこれ。買い物チェックで「いつものです」と出ます。'
+        : isNg(item) ? `前に買ってダメだったもの。買い物リストに出ず、買い物チェックで「NGです」と出ます。${item.ngMemo ? `<br>メモ：${esc(item.ngMemo)}` : ''} <button type="button" class="link-btn" id="ngMemoBtn">メモを書く</button>`
+        : '「いつもの」か「NG」にすると、買い物チェックで見分けられます。'}</p>
       <div class="panel">
         <div class="note">${esc(item.location || '置き場所なし')} ・ ${esc(L.categoryById(item.category).name)}${item.jan ? ` ・ JAN ${esc(item.jan)}` : ''}</div>
         <div class="big">${esc(d.when)}</div>
@@ -420,20 +450,6 @@
           </li>`).join('')}</ul>`}
       </div>
 
-      <div class="panel">
-        <h2>NG（前に買ってダメだったもの）</h2>
-        ${ng.length === 0 ? '<div class="note">まだありません。買ってみてダメだった商品を入れておくと、買い物チェックで「NG」と出ます。</div>' : `<ul class="history">${ng.map((n) => `
-          <li>
-            ${n.photo ? `<img class="ng-thumb" src="${esc(n.photo)}" alt="">` : '<div class="ng-thumb">🚫</div>'}
-            <span class="h-text"><b>${esc(n.name)}</b>${n.memo ? `<br><span class="note">${esc(n.memo)}</span>` : ''}</span>
-            <button class="link-btn" data-ngdel="${n.id}">削除</button>
-          </li>`).join('')}</ul>`}
-        <div class="row">
-          <button type="button" class="btn sub" id="ngScan">📷 バーコードで追加</button>
-          <button type="button" class="btn sub" id="ngManual">名前で追加</button>
-        </div>
-      </div>
-
       <button class="btn sub" id="editBtn">商品の情報を変える</button>
       <button class="btn danger" id="archiveBtn">この商品をアーカイブする</button>
       <p class="note" style="text-align:center">アーカイブすると一覧から消えます。⚙ 設定 →「アーカイブ」から戻したり、完全に削除したりできます。</p>
@@ -443,43 +459,21 @@
       item.archived = Date.now();
       if (save()) { toast('アーカイブしました'); location.replace(sessionStorage.getItem(LAST_LIST) || '#'); }
     });
-    $('#usualBtn').addEventListener('click', () => {
-      item.usual = !item.usual;
-      if (save()) { toast(item.usual ? '「いつもの」にしました' : '「いつもの」を外しました'); renderItem(id); }
-    });
-    const addNg = async (entry) => {
-      const memo = prompt('どこがダメでしたか？（メモ・空でもOK）', '');
-      if (memo === null) return;
-      entry.memo = memo.trim();
-      entry.id = uid();
-      item.ng = (item.ng || []).concat([entry]);
-      if (save()) { toast('NGに入れました'); renderItem(id); }
+    const askMemo = () => {
+      const memo = prompt('どこがダメでしたか？（メモ・空でもOK）', item.ngMemo || '');
+      if (memo !== null) item.ngMemo = memo.trim();
     };
-    $('#ngManual').addEventListener('click', () => {
-      const name = (prompt('NGにする商品の名前', '') || '').trim();
-      if (name) addNg({ name, jan: '', photo: '' });
-    });
-    $('#ngScan').addEventListener('click', async () => {
-      const code = await window.StockBarcode.scan();
-      if (!code) return;
-      if (code === item.jan) { alert('これはこの商品自身のバーコードです。'); return; }
-      let name = ''; let photo = '';
-      const cfg = loadRelay();
-      if (cfg.url && cfg.token) {
-        try {
-          const list = await window.StockBarcode.lookup(code, cfg);
-          if (list[0]) { name = list[0].name; if (list[0].image) photo = await imageUrlToData(list[0].image, 240); }
-        } catch (e) { /* 名前は手で入れてもらう */ }
+    view.querySelectorAll('.mark-seg [data-mark]').forEach((b) => b.addEventListener('click', () => {
+      const m = b.dataset.mark;
+      if (m === (item.mark || '')) return;
+      item.mark = m;
+      if (m === 'ng' && !item.ngMemo) askMemo();
+      if (save()) {
+        toast(m === 'usual' ? '「いつもの」にしました' : m === 'ng' ? 'NGにしました' : '印を外しました');
+        renderItem(id);
       }
-      if (!name) name = (prompt(`JAN ${code} の商品名`, '') || '').trim() || `JAN ${code}`;
-      addNg({ name, jan: code, photo });
-    });
-    view.querySelectorAll('[data-ngdel]').forEach((b) => b.addEventListener('click', () => {
-      if (!confirm('このNGを削除しますか？')) return;
-      item.ng = (item.ng || []).filter((n) => n.id !== b.dataset.ngdel);
-      save();
-      renderItem(id);
     }));
+    if ($('#ngMemoBtn')) $('#ngMemoBtn').addEventListener('click', () => { askMemo(); if (save()) renderItem(id); });
     bindSteppers(view);
 
     const calc = () => {
@@ -558,7 +552,12 @@
         <input id="dpu" type="number" inputmode="numeric" min="1" step="1" value="${item && item.daysPerUnit ? item.daysPerUnit : ''}" placeholder="">
         <div class="note" id="dpuNote"></div>
 
-        <label class="check"><input type="checkbox" id="usual" ${item && item.usual ? 'checked' : ''}> ★ いつもの（うちで買うのはこれ）</label>
+        <label>印</label>
+        <div class="mark-seg" id="formMark">
+          <button type="button" data-mark="usual" class="usual ${item && isUsual(item) ? 'on' : ''}">★ いつもの</button>
+          <button type="button" data-mark="" class="plain ${!item || !item.mark ? 'on' : ''}">ふつう</button>
+          <button type="button" data-mark="ng" class="ng ${item && isNg(item) ? 'on' : ''}">✗ NG</button>
+        </div>
 
         ${item ? '' : `<label for="initial">今の在庫（わかれば）</label>${stepper('initial', '', 0, true)}`}
 
@@ -597,13 +596,9 @@
         janResult.innerHTML = '<p class="note warn-text">JANコードの形が正しくありません（8けたか13けた）。</p>';
         return;
       }
-      const ngOwner = activeItems().find((i) => (i.ng || []).some((n) => n.jan === jan));
-      if (ngOwner) {
-        janResult.innerHTML += `<p class="note warn-text">このバーコードは「${esc(ngOwner.name)}」のNGに入っています。</p>`;
-      }
       const dup = data.items.find((i) => i.jan === jan && (!item || i.id !== item.id));
       if (dup) {
-        janResult.innerHTML += `<p class="note warn-text">このバーコードは「${esc(dup.name)}」で登録済みです${dup.archived ? '（アーカイブ中）' : ''}。<a href="#item/${dup.id}">その商品を開く</a></p>`;
+        janResult.innerHTML += `<p class="note warn-text">このバーコードは「${esc(dup.name)}」で登録済みです${dup.archived ? '（アーカイブ中）' : ''}${isNg(dup) ? '（NG）' : ''}。<a href="#item/${dup.id}">その商品を開く</a></p>`;
       }
       const keys = loadRelay();
       if (!keys.url || !keys.token) {
@@ -646,6 +641,11 @@
         janResult.insertAdjacentHTML('beforeend', `<p class="note warn-text">${esc(msg)}${e.kind === 'auth' || e.kind === 'nokey' ? ' <a href="#relay">設定を開く</a>' : ''}</p>`);
       }
     }
+    let formMark = item ? item.mark || '' : '';
+    view.querySelectorAll('#formMark [data-mark]').forEach((b) => b.addEventListener('click', () => {
+      formMark = b.dataset.mark;
+      view.querySelectorAll('#formMark [data-mark]').forEach((x) => x.classList.toggle('on', x === b));
+    }));
     let catTouched = !!item;
     $('#category').addEventListener('change', (ev) => { if (ev.isTrusted) catTouched = true; });
     if (!item && presetJan) setTimeout(() => searchJan(presetJan), 0);
@@ -672,7 +672,7 @@
         daysPerUnit: dpu > 0 ? dpu : null,
         photo,
         jan: window.StockBarcode.validJan($('#jan').value.trim()) ? $('#jan').value.trim() : (item && item.jan) || '',
-        usual: $('#usual').checked,
+        mark: formMark,
       };
       let targetId;
       if (item) {
@@ -810,6 +810,7 @@
           <input id="importInput" type="file" accept="application/json,.json" hidden>
         </label>
       </details>
+      <p class="note" style="text-align:center">バージョン ${APP_VERSION}</p>
       ${creditHtml()}`;
     bindBackup();
   }
@@ -922,6 +923,7 @@
         if (!confirm(`${d.items.length}件の商品を読みこみます。今のデータは置きかわります。よろしいですか？`)) return;
         data = d;
         initCategories();
+        initMarks();
         save();
         toast('読みこみました');
         location.hash = '';
@@ -964,6 +966,6 @@
   route();
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   }
 })();

@@ -226,3 +226,15 @@ a.btn { text-align: center; text-decoration: none; }
 }
 .tab-badge[hidden] { display: none; }
 .usual-mark { font-size: 12px; color: var(--caution); font-weight: bold; }
+
+/* いつもの／ふつう／NG */
+.mark-seg { display: flex; gap: 6px; margin-top: 10px; }
+.mark-seg button {
+  flex: 1; padding: 10px 4px; border-radius: 10px; font-size: 15px; font-weight: bold; cursor: pointer;
+  background: #fff; border: 2px solid var(--line); color: var(--sub);
+}
+.mark-seg button.usual.on { background: var(--caution); border-color: var(--caution); color: #fff; }
+.mark-seg button.plain.on { background: var(--main-soft); border-color: var(--main); color: var(--main); }
+.mark-seg button.ng.on { background: var(--warn); border-color: var(--warn); color: #fff; }
+.mark-help { margin: 6px 4px 0; }
+.ng-mark { font-size: 12px; color: var(--warn); font-weight: bold; }
