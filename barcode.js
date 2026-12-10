@@ -1,4 +1,4 @@
-// バーコード読み取りと、JANコードから楽天の商品情報を調べる部分
+// バーコード読み取りと、JANコードからYahoo!ショッピングの商品情報を調べる部分
 (function () {
   'use strict';
 
@@ -117,34 +117,9 @@
     return zxingPromise;
   }
 
-  // ---------- 楽天で調べる ----------
-  const PRODUCT_URL = 'https://openapi.rakuten.co.jp/ichibaproduct/api/Product/Search/20250801';
-  const ITEM_URL = 'https://openapi.rakuten.co.jp/ichibams/api/IchibaItem/Search/20220601';
-
+  // ---------- 中継（Google Apps Script）経由でYahoo!ショッピングを調べる ----------
   class LookupError extends Error {
     constructor(kind, message) { super(message); this.kind = kind; }
-  }
-
-  async function callApi(base, params, keys) {
-    const q = new URLSearchParams(Object.assign({
-      format: 'json',
-      formatVersion: '2',
-      applicationId: keys.appId,
-      accessKey: keys.accessKey,
-    }, params));
-    let res;
-    try {
-      res = await fetch(`${base}?${q}`);
-    } catch (e) {
-      throw new LookupError('network', '通信できませんでした。電波の状態を確かめてください。');
-    }
-    if (res.status === 404) return null; // 該当なし
-    if (res.status === 401 || res.status === 403) {
-      throw new LookupError('auth', '楽天のアプリIDかアクセスキーが正しくないか、許可したサイトにこのアプリのアドレスが入っていません。設定を確かめてください。');
-    }
-    if (res.status === 429) throw new LookupError('busy', '短い時間に調べすぎました。少し待ってからもう一度試してください。');
-    if (!res.ok) throw new LookupError('other', `楽天の検索でエラーが出ました（${res.status}）。`);
-    return res.json();
   }
 
   // 「【送料無料】」などの飾りを取って短くする
@@ -155,50 +130,46 @@
       .trim()
       .slice(0, 60);
   }
-  // 画像のURLを少し大きいサイズにする
-  function biggerImage(url) {
-    if (!url) return '';
-    return url.replace(/_ex=\d+x\d+/, '_ex=400x400');
-  }
-  const imgOf = (x) => (typeof x === 'string' ? x : x && x.imageUrl) || '';
 
-  // JANコードから候補を返す：[{name, image, source}]
-  async function lookup(jan, keys) {
-    if (!keys || !keys.appId || !keys.accessKey) {
-      throw new LookupError('nokey', '楽天のアプリIDとアクセスキーがまだ設定されていません。');
+  const ERRORS = {
+    token: ['auth', '合言葉が中継の設定と合っていません。設定を確かめてください。'],
+    noappid: ['auth', '中継にYahoo!のClient IDが入っていません（スクリプト プロパティの YAHOO_APPID）。'],
+    badjan: ['other', 'JANコードの形が正しくありません。'],
+    yahoo_429: ['busy', '短い時間に調べすぎました。少し待ってからもう一度試してください。'],
+    yahoo_401: ['auth', 'Yahoo!のClient IDが正しくないようです。中継の YAHOO_APPID を確かめてください。'],
+    yahoo_403: ['auth', 'Yahoo!のClient IDが使えない状態のようです。中継の YAHOO_APPID を確かめてください。'],
+    fetch: ['network', '中継からYahoo!につながりませんでした。少し待ってからもう一度試してください。'],
+  };
+
+  // JANコードから候補を返す：[{name, image}]
+  async function lookup(jan, cfg) {
+    if (!cfg || !cfg.url || !cfg.token) {
+      throw new LookupError('nokey', '調べるための中継がまだ設定されていません。');
     }
-    const out = [];
-    const seen = new Set();
-    const add = (name, image, source) => {
-      name = cleanName(name);
-      if (!name || seen.has(image || name)) return;
-      seen.add(image || name);
-      out.push({ name, image: biggerImage(image), source });
-    };
-
-    // 1. 製品検索（正式な製品名が取れる）
-    let p = null;
+    const q = new URLSearchParams({ jan, token: cfg.token });
+    let res;
     try {
-      p = await callApi(PRODUCT_URL, { productCode: jan }, keys);
+      res = await fetch(`${cfg.url}${cfg.url.includes('?') ? '&' : '?'}${q}`);
     } catch (e) {
-      if (e.kind !== 'other') throw e; // 製品検索だけの不具合なら市場検索へ進む
+      throw new LookupError('network', '中継につながりませんでした。電波の状態か、中継のURLを確かめてください。');
     }
-    if (p) {
-      (p.Products || []).forEach((x) => {
-        const it = x.Product || x;
-        add(it.productName, it.mediumImageUrl || it.smallImageUrl, '楽天 製品検索');
-      });
+    if (!res.ok) throw new LookupError('auth', `中継から正しい返事がありませんでした（${res.status}）。中継のURLと公開設定を確かめてください。`);
+    let body;
+    try { body = await res.json(); } catch (e) {
+      throw new LookupError('auth', '中継の返事が読めませんでした。中継のURL（/exec で終わるもの）と、アクセスできるユーザーが「全員」になっているか確かめてください。');
     }
-    // 2. 見つからなければ、楽天市場の商品をJANコードで検索
-    if (out.length === 0) {
-      const r = await callApi(ITEM_URL, { keyword: jan, hits: '10', imageFlag: '1' }, keys);
-      if (r) {
-        (r.Items || []).forEach((x) => {
-          const it = x.Item || x;
-          add(it.itemName, imgOf((it.mediumImageUrls || [])[0]) || imgOf((it.smallImageUrls || [])[0]), '楽天市場');
-        });
-      }
+    if (body.error) {
+      const [kind, msg] = ERRORS[body.error] || ['other', `Yahoo!の検索でエラーが出ました（${body.error}）。`];
+      throw new LookupError(kind, msg);
     }
+    const seen = new Set();
+    const out = [];
+    (body.items || []).forEach((it) => {
+      const name = cleanName(it.name);
+      if (!name || seen.has(it.image || name)) return;
+      seen.add(it.image || name);
+      out.push({ name, image: it.image || '' });
+    });
     return out.slice(0, 6);
   }
 

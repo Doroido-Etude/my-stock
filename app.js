@@ -292,7 +292,7 @@
     });
     $('#photoClear').addEventListener('click', () => { photo = ''; showPhoto(); });
 
-    // バーコード → 楽天で調べる → 候補から選ぶ
+    // バーコード → Yahoo!ショッピングで調べる → 候補から選ぶ
     const B = window.StockBarcode;
     const janResult = $('#janResult');
     async function searchJan(jan) {
@@ -305,17 +305,17 @@
       if (dup) {
         janResult.innerHTML = `<p class="note warn-text">このバーコードは「${esc(dup.name)}」で登録済みです。<a href="#item/${dup.id}">その商品を開く</a></p>`;
       }
-      const keys = loadKeys();
-      if (!keys.appId || !keys.accessKey) {
-        janResult.innerHTML += '<p class="note">楽天で調べるには、先に<a href="#settings">楽天APIの設定</a>が必要です。今は名前と写真を手で入れてください（JANコードは保存されます）。</p>';
+      const keys = loadRelay();
+      if (!keys.url || !keys.token) {
+        janResult.innerHTML += '<p class="note">商品名と写真を自動で調べるには、先に<a href="#settings">調べ先の設定</a>が必要です。今は名前と写真を手で入れてください（JANコードは保存されます）。</p>';
         return;
       }
-      janResult.insertAdjacentHTML('beforeend', '<p class="note" id="janLoading">楽天で調べています…</p>');
+      janResult.insertAdjacentHTML('beforeend', '<p class="note" id="janLoading">Yahoo!ショッピングで調べています…</p>');
       try {
         const list = await B.lookup(jan, keys);
         const loading = $('#janLoading'); if (loading) loading.remove();
         if (list.length === 0) {
-          janResult.insertAdjacentHTML('beforeend', '<p class="note">楽天では見つかりませんでした。名前と写真を手で入れてください。</p>');
+          janResult.insertAdjacentHTML('beforeend', '<p class="note">Yahoo!ショッピングでは見つかりませんでした。名前と写真を手で入れてください。</p>');
           return;
         }
         janResult.insertAdjacentHTML('beforeend', `
@@ -325,7 +325,7 @@
               ${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy">` : '<div class="thumb">📦</div>'}
               <span>${esc(c.name)}</span>
             </button>`).join('')}</div>
-          <p class="credit"><a href="https://webservice.rakuten.co.jp/" target="_blank" rel="noopener">Supported by Rakuten Developers</a></p>`);
+          <p class="credit">${YAHOO_CREDIT}</p>`);
         janResult.querySelectorAll('.cand').forEach((btn) => btn.addEventListener('click', async () => {
           const c = list[Number(btn.dataset.i)];
           janResult.querySelectorAll('.cand').forEach((b) => b.classList.toggle('picked', b === btn));
@@ -430,50 +430,71 @@
     });
   }
 
-  // ---------- 楽天APIの設定 ----------
-  const KEYS_KEY = 'stock-goyomi-rakuten';
-  function loadKeys() {
-    try { return JSON.parse(localStorage.getItem(KEYS_KEY)) || {}; } catch (e) { return {}; }
+  // ---------- 調べ先（Yahoo!用の中継）の設定 ----------
+  const RELAY_KEY = 'stock-goyomi-relay';
+  const YAHOO_CREDIT = `<!-- Begin Yahoo! JAPAN Web Services Attribution Snippet -->
+<span style="margin:15px 15px 15px 15px"><a href="https://developer.yahoo.co.jp/sitemap/">Webサービス by Yahoo! JAPAN</a></span>
+<!-- End Yahoo! JAPAN Web Services Attribution Snippet -->`;
+  const RELAY_CODE_URL = 'https://github.com/Doroido-Etude/my-stock/blob/main/relay/yahoo-relay.gs';
+  function loadRelay() {
+    try { return JSON.parse(localStorage.getItem(RELAY_KEY)) || {}; } catch (e) { return {}; }
   }
   function renderSettings() {
-    setHeader('楽天APIの設定', true);
-    const k = loadKeys();
-    const site = location.origin + location.pathname.replace(/[^/]*$/, '');
+    setHeader('調べ先の設定', true);
+    const k = loadRelay();
     view.innerHTML = `
       <form class="panel" id="keyForm">
-        <p class="note">バーコードから商品名と写真を調べるのに、楽天ウェブサービス（無料）を使います。キーはこの端末の中だけに保存され、GitHubには載りません。</p>
-        <label for="appId">アプリID（applicationId）</label>
-        <input id="appId" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(k.appId || '')}">
-        <label for="accessKey">アクセスキー（accessKey）</label>
-        <input id="accessKey" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(k.accessKey || '')}">
+        <p class="note">バーコードから商品名と写真を調べるのに、Yahoo!ショッピングの商品検索（無料）を、自分のGoogleアカウントに置いた中継を通して使います。ここに入れた内容はこの端末の中だけに保存され、GitHubには載りません。</p>
+        <label for="relayUrl">中継のURL（/exec で終わるもの）</label>
+        <input id="relayUrl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(k.url || '')}" placeholder="https://script.google.com/macros/s/…/exec">
+        <label for="relayToken">合言葉（中継の TOKEN と同じもの）</label>
+        <input id="relayToken" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(k.token || '')}">
         <button class="btn" type="submit">保存する</button>
+        <button class="btn sub" type="button" id="relayTest">つながるか試す</button>
+        <div id="relayTestResult" class="note"></div>
       </form>
       <div class="panel">
-        <h2>キーの取り方</h2>
+        <h2>中継の作り方（最初の1回だけ）</h2>
         <ol class="note steps">
-          <li><a href="https://webservice.rakuten.co.jp/" target="_blank" rel="noopener">楽天ウェブサービス</a>に楽天会員でログインし、「アプリ ID発行」から新しいアプリを登録します。</li>
-          <li>「許可されたWebサイト」には <b>${esc(location.host)}</b> を入れます（このアプリのアドレス：${esc(site)}）。</li>
-          <li>発行された「アプリID」と「アクセスキー」を上に貼りつけて保存します。</li>
+          <li><a href="https://developer.yahoo.co.jp/" target="_blank" rel="noopener">Yahoo!デベロッパーネットワーク</a>にYahoo! JAPAN IDでログインし、アプリケーションを登録して <b>Client ID</b> を発行します。</li>
+          <li><a href="https://script.google.com/" target="_blank" rel="noopener">Google Apps Script</a>で新しいプロジェクトを作り、<a href="${RELAY_CODE_URL}" target="_blank" rel="noopener">中継のプログラム</a>を全部貼りつけて保存します。</li>
+          <li>左の歯車「プロジェクトの設定」の「スクリプト プロパティ」に、<b>YAHOO_APPID</b>（発行したClient ID）と <b>TOKEN</b>（好きな英数字の合言葉）を追加します。</li>
+          <li>「デプロイ」→「新しいデプロイ」→種類「ウェブアプリ」。次のユーザーとして実行「自分」、アクセスできるユーザー「全員」でデプロイし、出てきたURLをコピーします。</li>
+          <li>上の欄にURLと合言葉を入れて保存し、「つながるか試す」を押します。</li>
         </ol>
-      </div>`;
+      </div>
+      <p class="credit">${YAHOO_CREDIT}</p>`;
+    const read = () => ({ url: $('#relayUrl').value.trim(), token: $('#relayToken').value.trim() });
     $('#keyForm').addEventListener('submit', (ev) => {
       ev.preventDefault();
-      localStorage.setItem(KEYS_KEY, JSON.stringify({ appId: $('#appId').value.trim(), accessKey: $('#accessKey').value.trim() }));
+      localStorage.setItem(RELAY_KEY, JSON.stringify(read()));
       toast('保存しました');
       history.back();
+    });
+    $('#relayTest').addEventListener('click', async () => {
+      const out = $('#relayTestResult');
+      out.textContent = '試しています…';
+      try {
+        // 実在しないJANコードで問い合わせ、エラーが出なければ設定はOK
+        await window.StockBarcode.lookup('4900000000009', read());
+        out.textContent = 'つながりました。バーコードで調べられます。';
+      } catch (e) {
+        out.textContent = e.message || 'うまくつながりませんでした。';
+      }
     });
   }
 
   // ---------- バックアップ ----------
   function backupHtml() {
-    return `<a class="panel settings-link" href="#settings">楽天APIの設定（バーコードで調べる用）${loadKeys().appId ? '：設定済み' : '：未設定'}</a>
+    return `<a class="panel settings-link" href="#settings">調べ先の設定（バーコードで商品を調べる用）${loadRelay().url ? '：設定済み' : '：未設定'}</a>
     <details class="panel"><summary>データのバックアップ</summary>
       <p class="note">データはこの端末のブラウザの中だけに保存されています。機種変更やブラウザのデータ削除の前に書き出してください。</p>
       <button class="btn sub" id="exportBtn">ファイルに書き出す</button>
       <label class="btn sub" style="text-align:center;color:var(--main)">ファイルから読みこむ
         <input id="importInput" type="file" accept="application/json,.json" hidden>
       </label>
-    </details>`;
+    </details>
+    <p class="credit">${YAHOO_CREDIT}</p>`;
   }
   function bindBackup() {
     $('#exportBtn').addEventListener('click', () => {

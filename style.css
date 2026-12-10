@@ -119,8 +119,8 @@ input, select {
 .cand img, .cand .thumb { width: 100%; aspect-ratio: 1; object-fit: contain; height: auto; }
 .cand span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; width: 100%; }
 .cand.picked { border-color: var(--main); background: var(--main-soft); }
-.credit { font-size: 11px; text-align: right; margin: 6px 0 0; }
-.credit a { color: var(--sub); }
+.credit { text-align: center; margin: 16px 0 8px; }
+
 .scanner {
   position: fixed; inset: 0; z-index: 50; background: #000;
   display: flex; align-items: center; justify-content: center;
