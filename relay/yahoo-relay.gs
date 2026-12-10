@@ -14,6 +14,7 @@
  * 返す形：{ "items": [ { "name": "...", "image": "https://...", "genre": "ラップ", "brand": "..." } ] }
  *         エラーのとき { "error": "token" | "badjan" | "noappid" | "yahoo_429" | "yahoo_<番号>" | "fetch" }
  *
+ * 商品ページから読む：<ウェブアプリのURL>?url=https://...&token=合言葉 → { "items": [ { "name", "image" } ] }
  * 写真から読む：POST 本文 {"token":"合言葉","image":"<JPEGのbase64>"}（Content-Type: text/plain）
  * 返す形：{ "items": [ { "name": "...", "genre": "種類のヒント", "brand": "メーカー" } ] }
  *         エラーのとき { "error": "token" | "nogemini" | "noimage" | "gemini_<番号>" | "unreadable" | "fetch" }
@@ -22,7 +23,42 @@
 var YAHOO_URL = 'https://shopping.yahooapis.jp/ShoppingWebService/V3/itemSearch';
 
 function doGet(e) {
-  return json_(handle_((e && e.parameter) || {}));
+  var p = (e && e.parameter) || {};
+  return json_(p.url ? readPage_(p) : handle_(p));
+}
+
+// 商品ページのURL（ニトリネットなど、本人が開いたページ）から、名前と写真を読む。
+// リンクを貼ったときのプレビューと同じく、ページに書かれた og:title / og:image を使う。
+function readPage_(p) {
+  var token = PropertiesService.getScriptProperties().getProperty('TOKEN');
+  if (!token || p.token !== token) return { error: 'token' };
+  var url = String(p.url || '');
+  if (!/^https:\/\/[^\s]+$/.test(url)) return { error: 'badurl' };
+  var res;
+  try {
+    res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { 'Accept-Language': 'ja' } });
+  } catch (err) {
+    return { error: 'fetch' };
+  }
+  if (res.getResponseCode() !== 200) return { error: 'page_' + res.getResponseCode() };
+  var html = res.getContentText('UTF-8').slice(0, 500000);
+  function meta(prop) {
+    var re1 = new RegExp('<meta[^>]+(?:property|name)=["\']' + prop + '["\'][^>]*content=["\']([^"\']*)["\']', 'i');
+    var re2 = new RegExp('<meta[^>]+content=["\']([^"\']*)["\'][^>]*(?:property|name)=["\']' + prop + '["\']', 'i');
+    var m = html.match(re1) || html.match(re2);
+    return m ? decode_(m[1]) : '';
+  }
+  var title = meta('og:title') || meta('twitter:title');
+  if (!title) { var t = html.match(/<title[^>]*>([^<]*)<\/title>/i); title = t ? decode_(t[1]) : ''; }
+  var image = meta('og:image') || meta('twitter:image');
+  if (image && image.indexOf('//') === 0) image = 'https:' + image;
+  if (!title) return { error: 'unreadable' };
+  return { items: [{ name: title.trim(), image: image, genre: '', brand: '' }], source: 'page' };
+}
+
+function decode_(s) {
+  return String(s).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(Number(n)); });
 }
 
 function handle_(p) {

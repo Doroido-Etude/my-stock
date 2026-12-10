@@ -206,7 +206,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10t';
+  const APP_VERSION = '2026-12-10u';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -576,6 +576,13 @@
           <button type="button" class="btn sub" id="janSearch" style="margin:0;flex:1">調べる</button>
         </div>
         <div id="janResult"></div>
+        <details class="url-pick"><summary>商品ページのURLから入れる</summary>
+          <div class="row" style="align-items:stretch">
+            <input id="pageUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" style="flex:2">
+            <button type="button" class="btn sub" id="pageRead" style="margin:0;flex:1">読む</button>
+          </div>
+          <div id="pageResult"></div>
+        </details>
       </div>
 
       <form class="panel" id="itemForm">
@@ -723,6 +730,31 @@
         out.innerHTML = `<p class="note warn-text">${esc(e instanceof B.LookupError ? e.message : '写真を読みこめませんでした。')}</p>`;
       }
     }
+    // 商品ページ（ニトリネットなど）のURLから、名前と写真を入れる
+    $('#pageRead').addEventListener('click', async () => {
+      const out = $('#pageResult');
+      const keys = loadRelay();
+      const u = $('#pageUrl').value.trim();
+      if (!u) return;
+      out.innerHTML = '<p class="note">ページを読んでいます…</p>';
+      try {
+        const list = await B.readPage(u, keys);
+        const c = list[0];
+        if (!c || !c.name) throw new B.LookupError('other', 'このページからは商品名を読めませんでした。');
+        $('#name').value = c.name;
+        const g = L.guessCategory('', c.rawName || c.name);
+        if (g && !catTouched) {
+          $('#category').value = g.id;
+          $('#category').dispatchEvent(new Event('change'));
+          catTouched = false;
+        }
+        if (c.image) { photo = await imageUrlToData(c.image, 480); showPhoto(); }
+        out.innerHTML = '';
+        $('#name').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch (e) {
+        out.innerHTML = `<p class="note warn-text">${esc(e instanceof B.LookupError ? e.message : 'ページを読めませんでした。')}</p>`;
+      }
+    });
     let formMark = item ? item.mark || '' : '';
     view.querySelectorAll('#formMark [data-mark]').forEach((b) => b.addEventListener('click', () => {
       formMark = formMark === b.dataset.mark ? '' : b.dataset.mark;

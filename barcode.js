@@ -148,6 +148,26 @@
     gemini_404: ['auth', 'Geminiのモデルが見つかりません。中継の GEMINI_MODEL を確かめてください。'],
   };
 
+  // 商品ページのURLから名前と写真を読む（中継経由）
+  async function readPage(pageUrl, cfg) {
+    if (!cfg || !cfg.url || !cfg.token) throw new LookupError('nokey', '調べるための中継がまだ設定されていません。');
+    const q = new URLSearchParams({ url: pageUrl, token: cfg.token });
+    let res;
+    try { res = await fetch(`${cfg.url}${cfg.url.includes('?') ? '&' : '?'}${q}`); } catch (e) {
+      throw new LookupError('network', '中継につながりませんでした。電波の状態を確かめてください。');
+    }
+    let body;
+    try { body = await res.json(); } catch (e) {
+      throw new LookupError('auth', '中継がページの読み取りに対応していないようです。中継のプログラムを新しくして、デプロイし直してください。');
+    }
+    if (body.error) {
+      const msg = { badurl: 'https:// で始まるURLを入れてください。', unreadable: 'このページからは商品名を読めませんでした。' }[body.error]
+        || (ERRORS[body.error] || [])[1] || `ページを読めませんでした（${body.error}）。`;
+      throw new LookupError('other', msg);
+    }
+    return (body.items || []).map((it) => ({ name: cleanName(String(it.name || '').replace(/\s*[|｜]\s*[^|｜]*$/, '')), image: it.image || '', genre: '', brand: '', rawName: String(it.name || '') }));
+  }
+
   // 商品の写真から名前を読む（中継経由でGemini）：[{name, genre, brand, rawName}]
   async function readPhoto(dataUrl, cfg) {
     if (!cfg || !cfg.url || !cfg.token) throw new LookupError('nokey', '調べるための中継がまだ設定されていません。');
@@ -205,5 +225,5 @@
     return list;
   }
 
-  window.StockBarcode = { validJan, scan, lookup, readPhoto, LookupError, cleanName };
+  window.StockBarcode = { validJan, scan, lookup, readPhoto, readPage, LookupError, cleanName };
 })();
