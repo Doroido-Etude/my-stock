@@ -113,7 +113,7 @@
   }
 
   function renderList() {
-    setHeader('ストックごよみ', false);
+    setHeader('my-stock', false);
     if (data.items.length === 0) {
       view.innerHTML = `<div class="empty">まだ商品がありません。<br>右下の「＋」から登録してください。</div>${backupHtml()}`;
       bindBackup();

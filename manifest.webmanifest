@@ -1,6 +1,6 @@
 {
-  "name": "ストックごよみ",
-  "short_name": "ストックごよみ",
+  "name": "my-stock",
+  "short_name": "my-stock",
   "description": "日用品のストックとなくなる日の目安",
   "start_url": "./",
   "scope": "./",

@@ -1,5 +1,5 @@
 /**
- * ストックごよみ用：Yahoo!ショッピング商品検索の中継（Google Apps Script）
+ * my-stock用：Yahoo!ショッピング商品検索の中継（Google Apps Script）
  *
  * ブラウザからは Yahoo! のAPIを直接呼べないため、ここを通して調べます。
  * Client ID と合言葉はコードに書かず、「プロジェクトの設定 → スクリプト プロパティ」に入れます。
