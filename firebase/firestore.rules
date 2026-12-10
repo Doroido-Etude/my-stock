@@ -17,6 +17,11 @@ service cloud.firestore {
     // 自分がどの家に入っているか
     match /users/{uid} {
       allow read, write: if signedIn() && request.auth.uid == uid;
+
+      // 自分だけの商品（家の人にも見えない）
+      match /items/{itemId} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
     }
 
     // 招待コード → 家のID（ログインしていれば1件ずつ読める。一覧は不可）

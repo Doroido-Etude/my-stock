@@ -212,7 +212,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10v';
+  const APP_VERSION = '2026-12-10w';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -251,7 +251,7 @@
         <div class="info">
           ${isUsual(item) ? '<div class="usual-mark">★ いつもの</div>' : ''}${isNg(item) ? '<div class="ng-mark">✗ NG（買わない）</div>' : ''}
           <div class="name">${esc(item.name)}</div>
-          <div class="meta">${esc(L.categoryById(item.category).name)}</div>
+          <div class="meta">${item.private ? '🔒 ' : ''}${esc(L.categoryById(item.category).name)}</div>
           <div class="when">${esc(d.when)}</div>
           ${d.p.status === 'ok' || d.p.status === 'stable' ? `<div class="meta">今およそ ${fmtNum(d.p.estimate)} 個</div>` : ''}
         </div>
@@ -266,7 +266,7 @@
     if (mode === 'cat') {
       L.getCategories().forEach((c) => map.set(c.id, { key: c.id, label: c.name, items: [] }));
     }
-    activeItems().forEach((item) => {
+    activeItems().filter((i) => !i.private).forEach((item) => {
       let key; let label;
       if (mode === 'cat') {
         const c = L.categoryById(item.category);
@@ -304,13 +304,15 @@
     view.innerHTML = `
       <div class="tiles">
         ${groups.map((g) => tile(groupHref(mode, g.key), g.label, g.items)).join('')}
+        ${(() => { const pv = activeItems().filter((i) => i.private); return pv.length ? tile('#group/priv/', '🔒 ひみつ', pv) : ''; })()}
       </div>`;
   }
 
   function renderGroup(mode, key) {
     let items; let title;
     if (mode === 'all') { items = activeItems(); title = 'すべて'; }
-    else if (mode === 'cat') { items = activeItems().filter((i) => L.categoryById(i.category).id === key); title = L.categoryById(key).name; }
+    else if (mode === 'priv') { items = activeItems().filter((i) => i.private); title = '🔒 ひみつ'; }
+    else if (mode === 'cat') { items = activeItems().filter((i) => !i.private && L.categoryById(i.category).id === key); title = L.categoryById(key).name; }
     else { items = activeItems().filter((i) => (i.location || '') === key); title = key || '置き場所なし'; }
     setHeader(title, true, true, 'home');
     rememberList();
@@ -472,7 +474,7 @@
       </div>
       ${isNg(item) ? `<p class="note mark-help">${item.ngMemo ? `メモ：${esc(item.ngMemo)} ` : ''}<button type="button" class="link-btn" id="ngMemoBtn">${item.ngMemo ? '直す' : 'メモを書く'}</button></p>` : ''}
       <div class="panel">
-        <div class="note">${esc(L.categoryById(item.category).name)}${item.jan ? ` ・ JAN ${esc(item.jan)}` : ''}</div>
+        <div class="note">${item.private ? '🔒 ひみつ ・ ' : ''}${esc(L.categoryById(item.category).name)}${item.jan ? ` ・ JAN ${esc(item.jan)}` : ''}</div>
         <div class="when-line ${d.level}">${esc(d.when)}</div>
         ${p.status === 'ok' || p.status === 'stable' ? `<div>今およそ ${fmtNum(p.estimate)} 個</div>` : ''}
         ${isCount(item) ? `<div class="note">${fmtNum(item.reorderAt)}個以下で買い足し</div>` : ''}
@@ -627,6 +629,7 @@
           <button type="button" data-mark="usual" class="usual ${item && isUsual(item) ? 'on' : ''}">★ いつもの</button>
           <button type="button" data-mark="ng" class="ng ${item && isNg(item) ? 'on' : ''}">✗ NG</button>
         </div>
+        <label class="check-line"><input type="checkbox" id="private" ${item && item.private ? 'checked' : ''}> 🔒 ひみつ（家族に見せない）</label>
 
         ${item ? '' : `<label for="initial">今の在庫</label>${stepper('initial', '', 0, true)}`}
 
@@ -799,6 +802,7 @@
         photo,
         jan: window.StockBarcode.validJan($('#jan').value.trim()) ? $('#jan').value.trim() : (item && item.jan) || '',
         mark: formMark,
+        private: $('#private').checked || undefined,
       };
       let targetId;
       if (item) {
@@ -1084,9 +1088,10 @@
   // 家のデータを受け取って、手元に反映する
   function startSync(houseId) {
     cloud.houseId = houseId;
-    C.subscribe(houseId, ({ house, items, fromOthers }) => {
+    C.subscribe(houseId, ({ house, items, privItems, privOk, fromOthers }) => {
       cloud.house = house;
-      data.items = items;
+      // ひみつの商品は自分の場所から。読めないときは手元の分を残す
+      data.items = items.concat(privOk ? privItems : data.items.filter((i) => i.private));
       if (Array.isArray(house.categories) && house.categories.length) data.categories = house.categories;
       data.catVersion = house.catVersion || data.catVersion;
       data.markVersion = house.markVersion || data.markVersion;
@@ -1246,6 +1251,7 @@
         <div id="codeBox">${h.inviteCode && exp > Date.now() ? codeHtml(h.inviteCode, exp) : ''}</div>
         <button class="btn" id="inviteBtn">${h.inviteCode && exp > Date.now() ? '新しいコードを出す' : 'コードを出す'}</button>
       </div>
+      ${C.privOk() ? '' : '<p class="note warn-text">🔒 ひみつの商品は、Firestoreのルールを新しくするまでこの端末の中だけに保存されます。</p>'}
       ${msgHtml}
       ${account}
       <div class="panel"><button class="btn sub" id="leaveBtn">家から抜ける</button></div>`;
@@ -1289,7 +1295,7 @@
     else if (h.startsWith('edit/')) renderForm(h.slice(5));
     else if (h === 'group/all') renderGroup('all', '');
     else if (h.startsWith('group/')) {
-      const m = h.match(/^group\/(loc|cat)\/(.*)$/);
+      const m = h.match(/^group\/(loc|cat|priv)\/(.*)$/);
       if (m) renderGroup(m[1], decodeURIComponent(m[2])); else renderHome();
     } else if (h === 'settings') renderSettings();
     else if (h === 'categories') renderCategories();

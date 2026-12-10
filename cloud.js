@@ -95,11 +95,13 @@
     return ref.id;
   }
 
+  // 自分だけの商品（ひみつ）は家ではなく自分の場所に置く。家の人には読めない。
+  const privRef = () => userRef(currentUser().uid).collection('items');
   async function uploadItems(houseId, items) {
     // 1回の書き込みが大きくなりすぎないよう、写真入りの商品を少しずつ送る
     for (let i = 0; i < items.length; i += 20) {
       const batch = db.batch();
-      items.slice(i, i + 20).forEach((it) => batch.set(houseRef(houseId).collection('items').doc(it.id), clean(it)));
+      items.slice(i, i + 20).forEach((it) => batch.set((it.private ? privRef() : houseRef(houseId).collection('items')).doc(it.id), clean(it)));
       await batch.commit();
     }
   }
@@ -145,17 +147,39 @@
 
   // ---------- 同期 ----------
   let unsub = [];
-  let synced = { items: new Map(), house: '' };
+  const fresh = () => ({ items: new Map(), priv: new Map(), house: '', privOk: false });
+  let synced = fresh();
   let liveHouseId = null;
-  function stop() { unsub.forEach((f) => f()); unsub = []; liveHouseId = null; synced = { items: new Map(), house: '' }; }
+  function stop() { unsub.forEach((f) => f()); unsub = []; liveHouseId = null; synced = fresh(); }
 
-  // onChange({house, items, fromServer}) を、家の情報か商品が変わるたびに呼ぶ
+  // onChange({house, items, privItems, privOk, fromOthers}) を、家の情報か商品が変わるたびに呼ぶ
+  // privOk が false のときは、ひみつの商品を読めていない（ルールが古いなど）ので、手元の分をそのまま使う
   function subscribe(houseId, onChange, onError) {
     stop();
     liveHouseId = houseId;
     let house = null;
     let items = null;
-    const emit = (fromOthers) => { if (house && items) onChange({ house, items, fromOthers }); };
+    let privItems = null;
+    const emit = (fromOthers) => {
+      if (house && items && privItems) onChange({ house, items, privItems, privOk: synced.privOk, fromOthers });
+    };
+    const listen = (ref, mapKey, set) => ref.onSnapshot((snap) => {
+      let fromOthers = false;
+      const map = new Map();
+      const list = snap.docs.map((d) => {
+        const it = d.data();
+        const key = stable(it);
+        if (synced[mapKey].get(it.id) !== key) fromOthers = true;
+        map.set(it.id, key);
+        return it;
+      });
+      if (map.size !== synced[mapKey].size) fromOthers = true;
+      synced[mapKey] = map;
+      set(list);
+      emit(fromOthers);
+    }, (e) => {
+      if (mapKey === 'priv') { synced.privOk = false; privItems = []; emit(false); } else if (onError) onError(e);
+    });
     unsub.push(houseRef(houseId).onSnapshot((snap) => {
       if (!snap.exists) { onError && onError({ code: 'not-found' }); return; }
       house = snap.data();
@@ -164,20 +188,9 @@
       synced.house = key;
       emit(fromOthers);
     }, (e) => onError && onError(e)));
-    unsub.push(houseRef(houseId).collection('items').onSnapshot((snap) => {
-      let fromOthers = false;
-      const map = new Map();
-      items = snap.docs.map((d) => {
-        const it = d.data();
-        const key = stable(it);
-        if (synced.items.get(it.id) !== key) fromOthers = true;
-        map.set(it.id, key);
-        return it;
-      });
-      if (map.size !== synced.items.size) fromOthers = true;
-      synced.items = map;
-      emit(fromOthers);
-    }, (e) => onError && onError(e)));
+    unsub.push(listen(houseRef(houseId).collection('items'), 'items', (l) => { items = l; }));
+    synced.privOk = true;
+    unsub.push(listen(privRef(), 'priv', (l) => { privItems = l; }));
   }
   const houseShared = (h) => ({ categories: h.categories || [], catVersion: h.catVersion || 0, markVersion: h.markVersion || 0, relay: h.relay || null });
 
@@ -186,21 +199,26 @@
     if (!liveHouseId) return;
     const ref = houseRef(liveHouseId);
     const ops = [];
-    const ids = new Set();
-    (data.items || []).forEach((it) => {
-      ids.add(it.id);
-      const key = stable(it);
-      if (synced.items.get(it.id) !== key) {
-        synced.items.set(it.id, key);
-        ops.push((b) => b.set(ref.collection('items').doc(it.id), clean(it)));
-      }
-    });
-    Array.from(synced.items.keys()).forEach((id) => {
-      if (!ids.has(id)) {
-        synced.items.delete(id);
-        ops.push((b) => b.delete(ref.collection('items').doc(id)));
-      }
-    });
+    const sync = (list, mapKey, col) => {
+      const ids = new Set();
+      list.forEach((it) => {
+        ids.add(it.id);
+        const key = stable(it);
+        if (synced[mapKey].get(it.id) !== key) {
+          synced[mapKey].set(it.id, key);
+          ops.push((b) => b.set(col.doc(it.id), clean(it)));
+        }
+      });
+      Array.from(synced[mapKey].keys()).forEach((id) => {
+        if (!ids.has(id)) {
+          synced[mapKey].delete(id);
+          ops.push((b) => b.delete(col.doc(id)));
+        }
+      });
+    };
+    const all = data.items || [];
+    sync(all.filter((it) => !it.private), 'items', ref.collection('items'));
+    if (synced.privOk) sync(all.filter((it) => it.private), 'priv', privRef());
     const shared = houseShared({ categories: data.categories, catVersion: data.catVersion, markVersion: data.markVersion, relay: data.relay });
     const hk = stable(shared);
     if (hk !== synced.house) {
@@ -213,9 +231,10 @@
       await batch.commit();
     }
   }
+  const privOk = () => synced.privOk;
 
   window.StockCloud = {
     available, ready, isReady, message, onAuth, signUp, signIn, signOut, resetPassword, currentUser,
-    myHouseId, createHouse, createInvite, joinHouse, leaveHouse, uploadItems, subscribe, push, stop,
+    myHouseId, createHouse, createInvite, joinHouse, leaveHouse, uploadItems, subscribe, push, stop, privOk,
   };
 })();
