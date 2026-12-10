@@ -1,6 +1,6 @@
 // オフラインでも開けるようにする。更新を優先するため、まずネットから取り、失敗したら保存分を使う。
-const CACHE = 'stock-goyomi-v1';
-const FILES = ['./', 'index.html', 'style.css', 'logic.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png'];
+const CACHE = 'stock-goyomi-v2';
+const FILES = ['./', 'index.html', 'style.css', 'logic.js', 'barcode.js', 'app.js', 'vendor/zxing.min.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 });

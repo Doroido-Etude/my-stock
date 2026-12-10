@@ -51,13 +51,13 @@
   }
   function thumbHtml(item, cls) {
     return item.photo
-      ? `<img class="${cls}" src="${item.photo}" alt="">`
+      ? `<img class="${cls}" src="${esc(item.photo)}" alt="">`
       : `<div class="${cls}">📦</div>`;
   }
-  function stepper(id, value, min) {
+  function stepper(id, value, min, optional) {
     return `<div class="stepper">
       <button type="button" data-step="${id}" data-d="-0.5" data-min="${min}">−</button>
-      <input id="${id}" type="number" inputmode="decimal" step="0.5" min="${min}" value="${value}" required>
+      <input id="${id}" type="number" inputmode="decimal" step="0.5" min="${min}" value="${value}"${optional ? '' : ' required'}>
       <button type="button" data-step="${id}" data-d="0.5" data-min="${min}">＋</button>
     </div>`;
   }
@@ -143,7 +143,7 @@
     const estHint = p.status === 'ok' ? L.roundHalf(p.estimate) : 0;
     const evs = L.sortedEvents(item).slice().reverse();
     view.innerHTML = `
-      ${item.photo ? `<img class="hero" src="${item.photo}" alt="">` : ''}
+      ${item.photo ? `<img class="hero" src="${esc(item.photo)}" alt="">` : ''}
       <div class="panel">
         <div class="note">${esc(item.location || '置き場所なし')} ・ ${esc(L.categoryById(item.category).name)}</div>
         <div class="big">${esc(d.when)}</div>
@@ -227,6 +227,17 @@
     let photo = item ? item.photo || '' : '';
     const locations = Array.from(new Set(DEFAULT_LOCATIONS.concat(data.items.map((i) => i.location).filter(Boolean))));
     view.innerHTML = `
+      <div class="panel" id="janPanel">
+        <h2>バーコードから調べる</h2>
+        <button type="button" class="btn" id="scanBtn" style="margin-top:0">📷 バーコードを読み取る</button>
+        <label for="jan">JANコード（手で入れることもできます）</label>
+        <div class="row" style="align-items:stretch">
+          <input id="jan" inputmode="numeric" pattern="[0-9]*" maxlength="13" value="${esc(item && item.jan ? item.jan : '')}" placeholder="例：4901234567894" style="flex:2">
+          <button type="button" class="btn sub" id="janSearch" style="margin:0;flex:1">調べる</button>
+        </div>
+        <div id="janResult"></div>
+      </div>
+
       <form class="panel" id="itemForm">
         <label>写真</label>
         <div class="photo-pick">
@@ -253,7 +264,7 @@
         <input id="dpu" type="number" inputmode="numeric" min="1" step="1" value="${item && item.daysPerUnit ? item.daysPerUnit : ''}" placeholder="">
         <div class="note" id="dpuNote"></div>
 
-        ${item ? '' : `<label for="initial">今の在庫（わかれば）</label>${stepper('initial', '', 0)}`}
+        ${item ? '' : `<label for="initial">今の在庫（わかれば）</label>${stepper('initial', '', 0, true)}`}
 
         <button class="btn" type="submit">${item ? '保存する' : '登録する'}</button>
       </form>
@@ -263,7 +274,7 @@
 
     const showPhoto = () => {
       $('#photoPrev').outerHTML = photo
-        ? `<img id="photoPrev" class="thumb" src="${photo}" alt="">`
+        ? `<img id="photoPrev" class="thumb" src="${esc(photo)}" alt="">`
         : '<div id="photoPrev" class="thumb">📦</div>';
       $('#photoClear').hidden = !photo;
     };
@@ -281,6 +292,64 @@
     });
     $('#photoClear').addEventListener('click', () => { photo = ''; showPhoto(); });
 
+    // バーコード → 楽天で調べる → 候補から選ぶ
+    const B = window.StockBarcode;
+    const janResult = $('#janResult');
+    async function searchJan(jan) {
+      janResult.innerHTML = '';
+      if (!B.validJan(jan)) {
+        janResult.innerHTML = '<p class="note warn-text">JANコードの形が正しくありません（8けたか13けた）。</p>';
+        return;
+      }
+      const dup = data.items.find((i) => i.jan === jan && (!item || i.id !== item.id));
+      if (dup) {
+        janResult.innerHTML = `<p class="note warn-text">このバーコードは「${esc(dup.name)}」で登録済みです。<a href="#item/${dup.id}">その商品を開く</a></p>`;
+      }
+      const keys = loadKeys();
+      if (!keys.appId || !keys.accessKey) {
+        janResult.innerHTML += '<p class="note">楽天で調べるには、先に<a href="#settings">楽天APIの設定</a>が必要です。今は名前と写真を手で入れてください（JANコードは保存されます）。</p>';
+        return;
+      }
+      janResult.insertAdjacentHTML('beforeend', '<p class="note" id="janLoading">楽天で調べています…</p>');
+      try {
+        const list = await B.lookup(jan, keys);
+        const loading = $('#janLoading'); if (loading) loading.remove();
+        if (list.length === 0) {
+          janResult.insertAdjacentHTML('beforeend', '<p class="note">楽天では見つかりませんでした。名前と写真を手で入れてください。</p>');
+          return;
+        }
+        janResult.insertAdjacentHTML('beforeend', `
+          <p class="note">いつも使っているものをえらんでください。名前はあとで直せます。</p>
+          <div class="cands">${list.map((c, i) => `
+            <button type="button" class="cand" data-i="${i}">
+              ${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy">` : '<div class="thumb">📦</div>'}
+              <span>${esc(c.name)}</span>
+            </button>`).join('')}</div>
+          <p class="credit"><a href="https://webservice.rakuten.co.jp/" target="_blank" rel="noopener">Supported by Rakuten Developers</a></p>`);
+        janResult.querySelectorAll('.cand').forEach((btn) => btn.addEventListener('click', async () => {
+          const c = list[Number(btn.dataset.i)];
+          janResult.querySelectorAll('.cand').forEach((b) => b.classList.toggle('picked', b === btn));
+          $('#name').value = c.name;
+          if (c.image) { photo = await imageUrlToData(c.image, 480); showPhoto(); }
+          $('#name').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }));
+      } catch (e) {
+        const loading = $('#janLoading'); if (loading) loading.remove();
+        const msg = e instanceof B.LookupError ? e.message : '調べている途中でエラーが出ました。';
+        janResult.insertAdjacentHTML('beforeend', `<p class="note warn-text">${esc(msg)}${e.kind === 'auth' || e.kind === 'nokey' ? ' <a href="#settings">設定を開く</a>' : ''}</p>`);
+      }
+    }
+    $('#scanBtn').addEventListener('click', async () => {
+      const code = await B.scan();
+      if (!code) return;
+      $('#jan').value = code;
+      searchJan(code);
+    });
+    $('#janSearch').addEventListener('click', () => searchJan($('#jan').value.trim()));
+    $('#jan').addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); searchJan($('#jan').value.trim()); }
+    });
+
     $('#itemForm').addEventListener('submit', (ev) => {
       ev.preventDefault();
       const name = $('#name').value.trim();
@@ -292,6 +361,7 @@
         location: $('#loc').value.trim(),
         daysPerUnit: dpu > 0 ? dpu : null,
         photo,
+        jan: window.StockBarcode.validJan($('#jan').value.trim()) ? $('#jan').value.trim() : (item && item.jan) || '',
       };
       let targetId;
       if (item) {
@@ -337,9 +407,67 @@
     });
   }
 
+  // ネットの画像をこの端末に保存できる形にする。できなければURLのまま使う。
+  function imageUrlToData(url, max) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const s = Math.min(1, max / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * s);
+          c.height = Math.round(img.height * s);
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/jpeg', 0.8));
+        } catch (e) { resolve(url); }
+      };
+      img.onerror = () => resolve(url);
+      img.src = url;
+    });
+  }
+
+  // ---------- 楽天APIの設定 ----------
+  const KEYS_KEY = 'stock-goyomi-rakuten';
+  function loadKeys() {
+    try { return JSON.parse(localStorage.getItem(KEYS_KEY)) || {}; } catch (e) { return {}; }
+  }
+  function renderSettings() {
+    setHeader('楽天APIの設定', true);
+    const k = loadKeys();
+    const site = location.origin + location.pathname.replace(/[^/]*$/, '');
+    view.innerHTML = `
+      <form class="panel" id="keyForm">
+        <p class="note">バーコードから商品名と写真を調べるのに、楽天ウェブサービス（無料）を使います。キーはこの端末の中だけに保存され、GitHubには載りません。</p>
+        <label for="appId">アプリID（applicationId）</label>
+        <input id="appId" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(k.appId || '')}">
+        <label for="accessKey">アクセスキー（accessKey）</label>
+        <input id="accessKey" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(k.accessKey || '')}">
+        <button class="btn" type="submit">保存する</button>
+      </form>
+      <div class="panel">
+        <h2>キーの取り方</h2>
+        <ol class="note steps">
+          <li><a href="https://webservice.rakuten.co.jp/" target="_blank" rel="noopener">楽天ウェブサービス</a>に楽天会員でログインし、「アプリ ID発行」から新しいアプリを登録します。</li>
+          <li>「許可されたWebサイト」には <b>${esc(location.host)}</b> を入れます（このアプリのアドレス：${esc(site)}）。</li>
+          <li>発行された「アプリID」と「アクセスキー」を上に貼りつけて保存します。</li>
+        </ol>
+      </div>`;
+    $('#keyForm').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      localStorage.setItem(KEYS_KEY, JSON.stringify({ appId: $('#appId').value.trim(), accessKey: $('#accessKey').value.trim() }));
+      toast('保存しました');
+      history.back();
+    });
+  }
+
   // ---------- バックアップ ----------
   function backupHtml() {
-    return `<details class="panel"><summary>データのバックアップ</summary>
+    return `<a class="panel settings-link" href="#settings">楽天APIの設定（バーコードで調べる用）${loadKeys().appId ? '：設定済み' : '：未設定'}</a>
+    <details class="panel"><summary>データのバックアップ</summary>
       <p class="note">データはこの端末のブラウザの中だけに保存されています。機種変更やブラウザのデータ削除の前に書き出してください。</p>
       <button class="btn sub" id="exportBtn">ファイルに書き出す</button>
       <label class="btn sub" style="text-align:center;color:var(--main)">ファイルから読みこむ
@@ -378,6 +506,7 @@
     window.scrollTo(0, 0);
     if (h.startsWith('item/')) renderItem(h.slice(5));
     else if (h === 'new') renderForm(null);
+    else if (h === 'settings') renderSettings();
     else if (h.startsWith('edit/')) renderForm(h.slice(5));
     else renderList();
   }
