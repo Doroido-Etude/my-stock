@@ -251,3 +251,12 @@ a.btn { text-align: center; text-decoration: none; }
 .when-line { font-size: 16px; }
 .when-line.soon { color: var(--caution); font-weight: bold; }
 .when-line.out { color: var(--warn); font-weight: bold; }
+
+/* 通知（アーカイブ・完全削除のときだけ） */
+.toast, body.has-tabs .toast {
+  left: 16px; right: 16px; transform: none; bottom: auto;
+  top: calc(84px + env(safe-area-inset-top));
+  background: var(--main-soft); color: var(--main); border: 2px solid var(--main);
+  border-radius: 14px; padding: 16px 20px; font-size: 17px; font-weight: bold; text-align: center;
+  box-shadow: 0 6px 18px rgba(0,0,0,.15); max-width: 600px; margin: 0 auto; z-index: 60;
+}

@@ -91,7 +91,7 @@
     t.className = 'toast';
     t.textContent = msg;
     document.body.appendChild(t);
-    setTimeout(() => t.remove(), 1800);
+    setTimeout(() => t.remove(), 2500);
   }
   function thumbHtml(item, cls) {
     return item.photo
@@ -152,7 +152,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10h';
+  const APP_VERSION = '2026-12-10i';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -162,10 +162,12 @@
     menuBtn.hidden = !!back;
     editIcon.hidden = true;
     archiveIcon.hidden = true;
-    tabs.hidden = !!back;
-    document.body.classList.toggle('has-tabs', !back);
-    tabs.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (tab || 'home')));
-    if (!back) {
+    // 下のタブはどの画面でも出す（すぐホームなどに戻れるように）
+    tabs.hidden = false;
+    document.body.classList.add('has-tabs');
+    const active = tab || (back ? '' : 'home');
+    tabs.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.tab === active));
+    {
       const n = activeItems().filter((i) => !isNg(i) && describe(i).level).length;
       const badge = $('#listBadge');
       badge.textContent = n;
@@ -449,7 +451,7 @@
     editIcon.onclick = () => { location.hash = `edit/${id}`; };
     archiveIcon.onclick = () => {
       item.archived = Date.now();
-      if (save()) location.replace(sessionStorage.getItem(LAST_LIST) || '#');
+      if (save()) { toast('アーカイブしました'); location.replace(sessionStorage.getItem(LAST_LIST) || '#'); }
     };
     const askMemo = () => {
       const memo = prompt('どこがダメでしたか？（メモ・空でもOK）', item.ngMemo || '');
@@ -460,10 +462,7 @@
       const m = b.dataset.mark === (item.mark || '') ? '' : b.dataset.mark;
       item.mark = m;
       if (m === 'ng' && !item.ngMemo) askMemo();
-      if (save()) {
-        toast(m === 'usual' ? '「いつもの」にしました' : m === 'ng' ? 'NGにしました' : '印を外しました');
-        renderItem(id);
-      }
+      if (save()) renderItem(id);
     }));
     if ($('#ngMemoBtn')) $('#ngMemoBtn').addEventListener('click', () => { askMemo(); if (save()) renderItem(id); });
     bindSteppers(view);
@@ -481,14 +480,14 @@
       const before = readHalf('before'), bought = readHalf('bought');
       if (before == null || before < 0 || bought == null || bought <= 0) { alert('数を0.5単位で入れてください（買った数は0.5以上）。'); return; }
       item.events.push({ id: uid(), type: 'purchase', date: dateFromInput($('#buyDate').value), before, bought });
-      if (save()) { toast('記録しました'); renderItem(id); }
+      if (save()) renderItem(id);
     });
     $('#fixForm').addEventListener('submit', (ev) => {
       ev.preventDefault();
       const value = readHalf('fixValue');
       if (value == null || value < 0) { alert('数を0.5単位で入れてください。'); return; }
       item.events.push({ id: uid(), type: 'adjust', date: dateFromInput($('#fixDate').value), value });
-      if (save()) { toast('在庫を直しました'); renderItem(id); }
+      if (save()) renderItem(id);
     });
     view.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
       if (!confirm('この記録を削除しますか？')) return;
@@ -672,12 +671,12 @@
         data.items.push(it);
         targetId = it.id;
       }
-      if (save()) { toast('保存しました'); location.replace(`#item/${targetId}`); }
+      if (save()) location.replace(`#item/${targetId}`);
     });
     if (item) {
       $('#delItem').addEventListener('click', () => {
         item.archived = Date.now();
-        if (save()) location.replace(sessionStorage.getItem(LAST_LIST) || '#');
+        if (save()) { toast('アーカイブしました'); location.replace(sessionStorage.getItem(LAST_LIST) || '#'); }
       });
     }
   }
@@ -762,7 +761,6 @@
     $('#keyForm').addEventListener('submit', (ev) => {
       ev.preventDefault();
       localStorage.setItem(RELAY_KEY, JSON.stringify(read()));
-      toast('保存しました');
       location.replace('#settings');
     });
     $('#relayTest').addEventListener('click', async () => {
@@ -820,7 +818,7 @@
     view.querySelectorAll('[data-restore]').forEach((b) => b.addEventListener('click', () => {
       const item = findItem(b.dataset.restore);
       delete item.archived;
-      if (save()) { toast('戻しました'); renderArchive(); }
+      if (save()) renderArchive();
     }));
     view.querySelectorAll('[data-purge]').forEach((b) => b.addEventListener('click', () => {
       const item = findItem(b.dataset.purge);
@@ -881,7 +879,7 @@
         if (draft.some((c) => !c.name)) { alert('名前が空の種類があります。'); return; }
         data.categories = draft;
         L.setCategories(data.categories);
-        if (save()) { toast('保存しました'); location.replace('#settings'); }
+        if (save()) location.replace('#settings');
       });
     };
     draw();
@@ -909,7 +907,6 @@
         initCategories();
         initMarks();
         save();
-        toast('読みこみました');
         location.hash = '';
       } catch (e) { alert('このファイルは読みこめませんでした。'); }
     });
