@@ -6,15 +6,17 @@
 
   // 種類の初期値と、1つで約何日もつかの仮の目安（実績がまだ無いときだけ使う）。
   // 種類は画面から追加・変更できる。ここは最初の1回だけ使う初期値。
+  // keywords … 商品名やYahoo!のジャンル名にこの言葉が入っていたら、この種類に自動で分ける
   const DEFAULT_CATEGORIES = [
-    { id: 'detergent', name: '洗剤・柔軟剤', daysPerUnit: 30 },
-    { id: 'paper', name: '紙類', daysPerUnit: 5 },
-    { id: 'garbage', name: 'ゴミ袋', daysPerUnit: 3 },
-    { id: 'bath', name: 'シャンプー・せっけん', daysPerUnit: 45 },
-    { id: 'oral', name: '歯みがき', daysPerUnit: 30 },
-    { id: 'cleaning', name: '掃除用品', daysPerUnit: 30 },
-    { id: 'kitchen', name: '台所用品', daysPerUnit: 20 },
-    { id: 'other', name: 'その他', daysPerUnit: 30 },
+    { id: 'detergent', name: '洗剤・柔軟剤', daysPerUnit: 30, keywords: '洗濯洗剤,衣料用洗剤,柔軟剤,漂白剤,洗剤' },
+    { id: 'paper', name: '紙類', daysPerUnit: 5, keywords: 'トイレットペーパー,ティッシュ,キッチンペーパー,ペーパータオル' },
+    { id: 'garbage', name: 'ゴミ袋', daysPerUnit: 3, keywords: 'ゴミ袋,ごみ袋,ポリ袋,ゴミ箱用' },
+    { id: 'bath', name: 'シャンプー・せっけん', daysPerUnit: 45, keywords: 'シャンプー,コンディショナー,リンス,トリートメント,ボディソープ,ハンドソープ,石けん,石鹸,せっけん' },
+    { id: 'oral', name: '歯みがき', daysPerUnit: 30, keywords: '歯磨き,歯みがき,ハミガキ,歯ブラシ,ハブラシ,デンタル,オーラルケア' },
+    { id: 'cleaning', name: '掃除用品', daysPerUnit: 30, keywords: '掃除,クリーナー,モップ,ワイパー,住居用洗剤,トイレ用洗剤,お風呂用洗剤,カビ取り' },
+    { id: 'kitchen', name: '台所用品', daysPerUnit: 20, keywords: 'ラップ,アルミホイル,スポンジ,食器用洗剤,クッキングシート,保存袋,キッチン用品' },
+    { id: 'food', name: '食品', daysPerUnit: 14, keywords: '食品,パスタ,スパゲッティ,麺,米,調味料,缶詰,レトルト,飲料,ミネラルウォーター,お茶,コーヒー,乾物,小麦粉' },
+    { id: 'other', name: 'その他', daysPerUnit: 30, keywords: '' },
   ];
   const UNSORTED = { id: '', name: '未分類', daysPerUnit: 30 };
 
@@ -23,6 +25,44 @@
   function getCategories() { return categories; }
   function categoryById(id) {
     return categories.find((c) => c.id === id) || UNSORTED;
+  }
+
+  // ジャンル名・商品名から種類を推測する。ジャンルでの一致を優先し、長い言葉ほど強くみる。
+  function guessCategory(genre, name) {
+    let best = null; let bestScore = 0;
+    categories.forEach((c) => {
+      const words = String(c.keywords || '').split(/[,、\s]+/).map((w) => w.trim()).filter(Boolean);
+      let score = 0;
+      words.forEach((w) => {
+        if (genre && genre.includes(w)) score += 100 + w.length;
+        else if (name && name.includes(w)) score += w.length;
+      });
+      if (score > bestScore) { bestScore = score; best = c; }
+    });
+    return best;
+  }
+
+  // 商品名の似ている度合い（2文字以上のカタカナ・漢字・英字のまとまりがどれだけ共通するか）
+  function nameWords(s) {
+    return (String(s || '').match(/[ァ-ヶー]{2,}|[一-龠々]{2,}|[A-Za-z]{3,}/g) || []).map((w) => w.toLowerCase());
+  }
+  function similarity(a, b) {
+    const wa = nameWords(a);
+    const lb = String(b || '').toLowerCase();
+    let score = 0;
+    wa.forEach((w) => { if (lb.includes(w)) score += w.length; });
+    // 逆向き（相手の言葉がこちらに入っている）も見る
+    const la = String(a || '').toLowerCase();
+    nameWords(b).forEach((w) => { if (la.includes(w)) score += w.length; });
+    // 「サランラップ」と「クレラップ」のような部分一致（カタカナ3文字のまとまり）も少しだけ数える
+    const grams = (s) => {
+      const set = new Set();
+      (String(s || '').match(/[ァ-ヶー]{3,}/g) || []).forEach((w) => { for (let i = 0; i + 3 <= w.length; i++) set.add(w.slice(i, i + 3)); });
+      return set;
+    };
+    const gb = grams(b);
+    grams(a).forEach((g) => { if (gb.has(g)) score += 1; });
+    return score;
   }
 
   // 0.5単位に丸める
@@ -95,7 +135,7 @@
     return { status: 'ok', lastStock, estimate, rate, basis, emptyAt, daysLeft, lastDate: last.date };
   }
 
-  const api = { DEFAULT_CATEGORIES, UNSORTED, setCategories, getCategories, categoryById, roundHalf, sortedEvents, usageRates, predict, DAY };
+  const api = { DEFAULT_CATEGORIES, UNSORTED, guessCategory, similarity, setCategories, getCategories, categoryById, roundHalf, sortedEvents, usageRates, predict, DAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StockLogic = api;
 })(this);

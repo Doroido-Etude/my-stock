@@ -7,7 +7,7 @@
  *   TOKEN       … アプリと決めた合言葉（他の人に使われないようにするため。好きな英数字）
  *
  * 呼び方：<ウェブアプリのURL>?jan=4901234567894&token=合言葉
- * 返す形：{ "items": [ { "name": "...", "image": "https://..." } ] }
+ * 返す形：{ "items": [ { "name": "...", "image": "https://...", "genre": "ラップ", "brand": "..." } ] }
  *         エラーのとき { "error": "token" | "badjan" | "noappid" | "yahoo_429" | "yahoo_<番号>" | "fetch" }
  */
 
@@ -30,7 +30,7 @@ function handle_(p) {
 
   // 同じJANは6時間覚えておき、Yahoo!への問い合わせを減らす
   var cache = CacheService.getScriptCache();
-  var cached = cache.get('jan:' + jan);
+  var cached = cache.get('jan2:' + jan);
   if (cached) return JSON.parse(cached);
 
   var url = YAHOO_URL +
@@ -54,10 +54,15 @@ function handle_(p) {
     var key = image || h.name;
     if (!h.name || seen[key]) return;
     seen[key] = true;
-    items.push({ name: h.name, image: image });
+    items.push({
+      name: h.name,
+      image: image,
+      genre: (h.genreCategory && h.genreCategory.name) || '',
+      brand: (h.brand && h.brand.name) || ''
+    });
   });
   var out = { items: items.slice(0, 6) };
-  cache.put('jan:' + jan, JSON.stringify(out), 21600);
+  cache.put('jan2:' + jan, JSON.stringify(out), 21600);
   return out;
 }
 

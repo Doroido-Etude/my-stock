@@ -141,7 +141,7 @@
     fetch: ['network', '中継からYahoo!につながりませんでした。少し待ってからもう一度試してください。'],
   };
 
-  // JANコードから候補を返す：[{name, image}]
+  // JANコードから候補を返す：[{name, image, genre, brand, rawName}]
   async function lookup(jan, cfg) {
     if (!cfg || !cfg.url || !cfg.token) {
       throw new LookupError('nokey', '調べるための中継がまだ設定されていません。');
@@ -168,7 +168,7 @@
       const name = cleanName(it.name);
       if (!name || seen.has(it.image || name)) return;
       seen.add(it.image || name);
-      out.push({ name, image: it.image || '' });
+      out.push({ name, image: it.image || '', genre: it.genre || '', brand: it.brand || '', rawName: String(it.name || '') });
     });
     return out.slice(0, 6);
   }
