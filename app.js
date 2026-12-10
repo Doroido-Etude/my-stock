@@ -1,0 +1,396 @@
+(function () {
+  'use strict';
+  const L = window.StockLogic;
+  const KEY = 'stock-goyomi-v1';
+  const DAY = L.DAY;
+  const DEFAULT_LOCATIONS = ['洗面所の下', 'トイレの棚', 'キッチンの下', '玄関の収納', '押し入れ'];
+
+  // ---------- 保存 ----------
+  function load() {
+    try {
+      const d = JSON.parse(localStorage.getItem(KEY));
+      if (d && Array.isArray(d.items)) return d;
+    } catch (e) { /* 壊れていたら空で始める */ }
+    return { items: [] };
+  }
+  let data = load();
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(data));
+      return true;
+    } catch (e) {
+      alert('保存できませんでした。端末の保存容量がいっぱいの可能性があります。写真を減らしてください。');
+      return false;
+    }
+  }
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const findItem = (id) => data.items.find((i) => i.id === id);
+
+  // ---------- 小物 ----------
+  const $ = (sel, el) => (el || document).querySelector(sel);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtNum = (n) => (Math.round(n * 2) / 2).toString();
+  const fmtDate = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+  const fmtDateY = (t) => { const d = new Date(t); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`; };
+  function todayInput() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  // 入力日付 → その日の時刻（今日なら今の時刻、過去日ならその日の正午）
+  function dateFromInput(v) {
+    if (!v || v === todayInput()) return Date.now();
+    const [y, m, d] = v.split('-').map(Number);
+    return new Date(y, m - 1, d, 12, 0, 0).getTime();
+  }
+  function toast(msg) {
+    const t = document.createElement('div');
+    t.className = 'toast';
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 1800);
+  }
+  function thumbHtml(item, cls) {
+    return item.photo
+      ? `<img class="${cls}" src="${item.photo}" alt="">`
+      : `<div class="${cls}">📦</div>`;
+  }
+  function stepper(id, value, min) {
+    return `<div class="stepper">
+      <button type="button" data-step="${id}" data-d="-0.5" data-min="${min}">−</button>
+      <input id="${id}" type="number" inputmode="decimal" step="0.5" min="${min}" value="${value}" required>
+      <button type="button" data-step="${id}" data-d="0.5" data-min="${min}">＋</button>
+    </div>`;
+  }
+  function bindSteppers(root) {
+    root.querySelectorAll('[data-step]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const input = document.getElementById(b.dataset.step);
+        const v = L.roundHalf((parseFloat(input.value) || 0) + parseFloat(b.dataset.d));
+        input.value = Math.max(parseFloat(b.dataset.min), v);
+        input.dispatchEvent(new Event('input'));
+      });
+    });
+  }
+  function readHalf(id) {
+    const v = parseFloat(document.getElementById(id).value);
+    return isNaN(v) ? null : L.roundHalf(v);
+  }
+
+  // 予測の表示用まとめ
+  function describe(item) {
+    const p = L.predict(item);
+    if (p.status === 'nodata') return { p, level: '', when: '在庫がまだ入っていません', order: 1e9 - 1 };
+    if (p.status === 'stable') return { p, level: '', when: '最近は減っていません', order: 1e9 };
+    const days = Math.floor(p.daysLeft);
+    let level = '';
+    let when;
+    if (p.daysLeft <= 0) { level = 'out'; when = `${fmtDate(p.emptyAt)}ごろ なくなった見込み`; }
+    else {
+      if (p.daysLeft <= 7) level = 'soon';
+      when = `${fmtDate(p.emptyAt)}ごろ なくなる（あと${days < 1 ? '1日未満' : days + '日'}）`;
+    }
+    return { p, level, when, order: p.daysLeft };
+  }
+  function basisText(p) {
+    if (!p.basis) return '';
+    if (p.basis.kind === 'actual') return `直近${p.basis.count}回の実績から計算`;
+    return p.basis.custom
+      ? `仮の目安（1つで約${p.basis.daysPerUnit}日）で計算`
+      : `種類の仮の目安（1つで約${p.basis.daysPerUnit}日）で計算`;
+  }
+
+  // ---------- 画面 ----------
+  const view = $('#view');
+  const titleEl = $('#title');
+  const backBtn = $('#backBtn');
+  const addBtn = $('#addBtn');
+
+  function setHeader(title, back) {
+    titleEl.textContent = title;
+    backBtn.hidden = !back;
+    addBtn.hidden = !!back;
+    document.title = title;
+  }
+
+  function renderList() {
+    setHeader('ストックごよみ', false);
+    if (data.items.length === 0) {
+      view.innerHTML = `<div class="empty">まだ商品がありません。<br>右下の「＋」から登録してください。</div>${backupHtml()}`;
+      bindBackup();
+      return;
+    }
+    const rows = data.items.map((item) => ({ item, d: describe(item) }))
+      .sort((a, b) => a.d.order - b.d.order);
+    view.innerHTML = rows.map(({ item, d }) => `
+      <a class="card ${d.level}" href="#item/${item.id}">
+        ${thumbHtml(item, 'thumb')}
+        <div class="info">
+          <div class="name">${esc(item.name)}</div>
+          <div class="meta">${esc(item.location || '置き場所なし')} ・ ${esc(L.categoryById(item.category).name.replace(/（.*）/, ''))}</div>
+          <div class="when">${esc(d.when)}</div>
+          ${d.p.status === 'ok' || d.p.status === 'stable' ? `<div class="meta">今およそ ${fmtNum(d.p.estimate)} 個</div>` : ''}
+        </div>
+      </a>`).join('') + backupHtml();
+    bindBackup();
+  }
+
+  function renderItem(id) {
+    const item = findItem(id);
+    if (!item) { location.hash = ''; return; }
+    setHeader(item.name, true);
+    const d = describe(item);
+    const p = d.p;
+    const estHint = p.status === 'ok' ? L.roundHalf(p.estimate) : 0;
+    const evs = L.sortedEvents(item).slice().reverse();
+    view.innerHTML = `
+      ${item.photo ? `<img class="hero" src="${item.photo}" alt="">` : ''}
+      <div class="panel">
+        <div class="note">${esc(item.location || '置き場所なし')} ・ ${esc(L.categoryById(item.category).name)}</div>
+        <div class="big">${esc(d.when)}</div>
+        ${p.status === 'ok' || p.status === 'stable' ? `
+          <div>今およそ <b>${fmtNum(p.estimate)}</b> 個（${fmtDateY(p.lastDate)}の記録では ${fmtNum(p.lastStock)} 個）</div>
+          <div class="note">${esc(basisText(p))}${p.rate > 0 ? `・1日に約${(p.rate).toFixed(2)}個` : ''}</div>` : ''}
+      </div>
+
+      <form class="panel" id="buyForm">
+        <h2>買ってきた</h2>
+        <label for="buyDate">日付</label>
+        <input id="buyDate" type="date" value="${todayInput()}" max="${todayInput()}">
+        <div class="row">
+          <div><label for="before">買う前の残り</label>${stepper('before', estHint, 0)}</div>
+          <div><label for="bought">買った数</label>${stepper('bought', 1, 0.5)}</div>
+        </div>
+        <div class="calc" id="buyCalc"></div>
+        <button class="btn" type="submit">記録する</button>
+      </form>
+
+      <form class="panel" id="fixForm">
+        <h2>在庫の数だけ直す</h2>
+        <div class="note">買っていないけれど、数え直したら違っていたときに使います。</div>
+        <label for="fixDate">日付</label>
+        <input id="fixDate" type="date" value="${todayInput()}" max="${todayInput()}">
+        <label for="fixValue">今の在庫</label>
+        ${stepper('fixValue', estHint, 0)}
+        <button class="btn sub" type="submit">在庫を直す</button>
+      </form>
+
+      <div class="panel">
+        <h2>これまでの記録</h2>
+        ${evs.length === 0 ? '<div class="note">まだ記録がありません。</div>' : `<ul class="history">${evs.map((e) => `
+          <li>
+            <span class="h-text">${fmtDateY(e.date)}　${e.type === 'purchase'
+              ? `購入：残り${fmtNum(e.before)} ＋ ${fmtNum(e.bought)} → ${fmtNum(e.before + e.bought)}個`
+              : `在庫を直す：${fmtNum(e.value)}個`}</span>
+            <button class="link-btn" data-del="${e.id}">削除</button>
+          </li>`).join('')}</ul>`}
+      </div>
+
+      <button class="btn sub" id="editBtn">商品の情報を変える</button>
+    `;
+    bindSteppers(view);
+
+    const calc = () => {
+      const b = readHalf('before'), n = readHalf('bought');
+      $('#buyCalc').textContent = b != null && n != null ? `記録後の在庫：${fmtNum(b + n)}個` : '';
+    };
+    $('#before').addEventListener('input', calc);
+    $('#bought').addEventListener('input', calc);
+    calc();
+
+    $('#buyForm').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const before = readHalf('before'), bought = readHalf('bought');
+      if (before == null || before < 0 || bought == null || bought <= 0) { alert('数を0.5単位で入れてください（買った数は0.5以上）。'); return; }
+      item.events.push({ id: uid(), type: 'purchase', date: dateFromInput($('#buyDate').value), before, bought });
+      if (save()) { toast('記録しました'); renderItem(id); }
+    });
+    $('#fixForm').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const value = readHalf('fixValue');
+      if (value == null || value < 0) { alert('数を0.5単位で入れてください。'); return; }
+      item.events.push({ id: uid(), type: 'adjust', date: dateFromInput($('#fixDate').value), value });
+      if (save()) { toast('在庫を直しました'); renderItem(id); }
+    });
+    view.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
+      if (!confirm('この記録を削除しますか？')) return;
+      item.events = item.events.filter((e) => e.id !== b.dataset.del);
+      save();
+      renderItem(id);
+    }));
+    $('#editBtn').addEventListener('click', () => { location.hash = `edit/${id}`; });
+  }
+
+  function renderForm(id) {
+    const item = id ? findItem(id) : null;
+    if (id && !item) { location.hash = ''; return; }
+    setHeader(item ? '商品の情報を変える' : '商品を登録', true);
+    let photo = item ? item.photo || '' : '';
+    const locations = Array.from(new Set(DEFAULT_LOCATIONS.concat(data.items.map((i) => i.location).filter(Boolean))));
+    view.innerHTML = `
+      <form class="panel" id="itemForm">
+        <label>写真</label>
+        <div class="photo-pick">
+          <div id="photoPrev"></div>
+          <div class="btns">
+            <label class="btn sub" style="text-align:center;color:var(--main)">写真をえらぶ・撮る
+              <input id="photoInput" type="file" accept="image/*" hidden>
+            </label>
+            <button type="button" class="btn sub" id="photoClear">写真を外す</button>
+          </div>
+        </div>
+
+        <label for="name">商品名</label>
+        <input id="name" required maxlength="60" value="${esc(item ? item.name : '')}" placeholder="例：トイレットペーパー ダブル">
+
+        <label for="category">種類</label>
+        <select id="category">${L.CATEGORIES.map((c) => `<option value="${c.id}" ${item && item.category === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+
+        <label for="loc">置き場所</label>
+        <input id="loc" list="locList" maxlength="30" value="${esc(item ? item.location : '')}" placeholder="えらぶか、書きこむ">
+        <datalist id="locList">${locations.map((l) => `<option value="${esc(l)}">`).join('')}</datalist>
+
+        <label for="dpu">1つで約何日もつか（空欄なら種類の目安）</label>
+        <input id="dpu" type="number" inputmode="numeric" min="1" step="1" value="${item && item.daysPerUnit ? item.daysPerUnit : ''}" placeholder="">
+        <div class="note" id="dpuNote"></div>
+
+        ${item ? '' : `<label for="initial">今の在庫（わかれば）</label>${stepper('initial', '', 0)}`}
+
+        <button class="btn" type="submit">${item ? '保存する' : '登録する'}</button>
+      </form>
+      ${item ? '<button class="btn danger" id="delItem">この商品を削除する</button>' : ''}
+    `;
+    bindSteppers(view);
+
+    const showPhoto = () => {
+      $('#photoPrev').outerHTML = photo
+        ? `<img id="photoPrev" class="thumb" src="${photo}" alt="">`
+        : '<div id="photoPrev" class="thumb">📦</div>';
+      $('#photoClear').hidden = !photo;
+    };
+    showPhoto();
+    const dpuNote = () => {
+      $('#dpuNote').textContent = `種類の目安：1つで約${L.categoryById($('#category').value).daysPerUnit}日。使った記録がたまると実績で計算します。`;
+    };
+    $('#category').addEventListener('change', dpuNote);
+    dpuNote();
+
+    $('#photoInput').addEventListener('change', async (ev) => {
+      const file = ev.target.files[0];
+      if (!file) return;
+      try { photo = await shrinkImage(file, 480); showPhoto(); } catch (e) { alert('写真を読みこめませんでした。'); }
+    });
+    $('#photoClear').addEventListener('click', () => { photo = ''; showPhoto(); });
+
+    $('#itemForm').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const name = $('#name').value.trim();
+      if (!name) return;
+      const dpu = parseInt($('#dpu').value, 10);
+      const fields = {
+        name,
+        category: $('#category').value,
+        location: $('#loc').value.trim(),
+        daysPerUnit: dpu > 0 ? dpu : null,
+        photo,
+      };
+      let targetId;
+      if (item) {
+        Object.assign(item, fields);
+        targetId = item.id;
+      } else {
+        const it = Object.assign({ id: uid(), createdAt: Date.now(), events: [] }, fields);
+        const initial = readHalf('initial');
+        if (initial != null && initial >= 0 && $('#initial').value !== '') {
+          it.events.push({ id: uid(), type: 'adjust', date: Date.now(), value: initial });
+        }
+        data.items.push(it);
+        targetId = it.id;
+      }
+      if (save()) { toast('保存しました'); location.replace(`#item/${targetId}`); }
+    });
+    if (item) {
+      $('#delItem').addEventListener('click', () => {
+        if (!confirm(`「${item.name}」と記録をすべて削除しますか？`)) return;
+        data.items = data.items.filter((i) => i.id !== item.id);
+        save();
+        location.replace('#');
+      });
+    }
+  }
+
+  // 写真を小さくして保存容量を節約する
+  function shrinkImage(file, max) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const s = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * s);
+        c.height = Math.round(img.height * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL('image/jpeg', 0.75));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('load')); };
+      img.src = url;
+    });
+  }
+
+  // ---------- バックアップ ----------
+  function backupHtml() {
+    return `<details class="panel"><summary>データのバックアップ</summary>
+      <p class="note">データはこの端末のブラウザの中だけに保存されています。機種変更やブラウザのデータ削除の前に書き出してください。</p>
+      <button class="btn sub" id="exportBtn">ファイルに書き出す</button>
+      <label class="btn sub" style="text-align:center;color:var(--main)">ファイルから読みこむ
+        <input id="importInput" type="file" accept="application/json,.json" hidden>
+      </label>
+    </details>`;
+  }
+  function bindBackup() {
+    $('#exportBtn').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `stock-goyomi-${todayInput()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    });
+    $('#importInput').addEventListener('change', async (ev) => {
+      const file = ev.target.files[0];
+      if (!file) return;
+      try {
+        const d = JSON.parse(await file.text());
+        if (!d || !Array.isArray(d.items)) throw new Error('format');
+        if (!confirm(`${d.items.length}件の商品を読みこみます。今のデータは置きかわります。よろしいですか？`)) return;
+        data = d;
+        save();
+        toast('読みこみました');
+        renderList();
+      } catch (e) { alert('このファイルは読みこめませんでした。'); }
+    });
+  }
+
+  // ---------- 画面切りかえ ----------
+  function route() {
+    const h = location.hash.replace(/^#/, '');
+    window.scrollTo(0, 0);
+    if (h.startsWith('item/')) renderItem(h.slice(5));
+    else if (h === 'new') renderForm(null);
+    else if (h.startsWith('edit/')) renderForm(h.slice(5));
+    else renderList();
+  }
+  window.addEventListener('hashchange', route);
+  backBtn.addEventListener('click', () => {
+    const h = location.hash;
+    if (h.startsWith('#edit/')) location.hash = `item/${h.slice(6)}`;
+    else location.hash = '';
+  });
+  addBtn.addEventListener('click', () => { location.hash = 'new'; });
+  route();
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+})();
