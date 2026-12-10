@@ -206,7 +206,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10q';
+  const APP_VERSION = '2026-12-10r';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -436,9 +436,13 @@
     } else {
       out.innerHTML = `<div class="verdict info">登録されていない商品です</div>${scannedHtml}
         ${found ? '' : `<p class="note">${cfg.url ? 'Yahoo!ショッピングでは見つかりませんでした。' : '調べ先が未設定なので、商品名は分かりません。'}</p>`}
+        ${found ? '' : googleBtn(jan)}
         <a class="btn sub" href="#new/${jan}">この商品を登録する</a>${found ? creditHtml() : ''}`;
     }
   }
+
+  // どこにも見つからない商品（ニトリなどの自社品）は、ネットで名前を調べて手で入れる
+  const googleBtn = (jan) => `<a class="btn sub" href="https://www.google.com/search?q=${encodeURIComponent(jan)}" target="_blank" rel="noopener">Googleで調べる</a>`;
 
   function renderItem(id) {
     const item = findItem(id);
@@ -655,7 +659,7 @@
         const list = await B.lookup(jan, keys);
         const loading = $('#janLoading'); if (loading) loading.remove();
         if (list.length === 0) {
-          janResult.insertAdjacentHTML('beforeend', '<p class="note">Yahoo!ショッピングでは見つかりませんでした。名前と写真を手で入れてください。</p>');
+          janResult.insertAdjacentHTML('beforeend', `<p class="note">Yahoo!ショッピングでは見つかりませんでした。</p>${googleBtn(jan)}`);
           return;
         }
         janResult.insertAdjacentHTML('beforeend', `
