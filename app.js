@@ -47,6 +47,8 @@
   }
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const findItem = (id) => data.items.find((i) => i.id === id);
+  // アーカイブしていない商品だけ
+  const activeItems = () => data.items.filter((i) => !i.archived);
 
   // ---------- 小物 ----------
   const $ = (sel, el) => (el || document).querySelector(sel);
@@ -164,7 +166,7 @@
     if (mode === 'cat') {
       L.getCategories().forEach((c) => map.set(c.id, { key: c.id, label: c.name, items: [] }));
     }
-    data.items.forEach((item) => {
+    activeItems().forEach((item) => {
       let key; let label;
       if (mode === 'cat') {
         const c = L.categoryById(item.category);
@@ -183,11 +185,11 @@
   function renderHome() {
     setHeader(APP_NAME, false);
     rememberList();
-    if (data.items.length === 0) {
+    if (activeItems().length === 0) {
       view.innerHTML = `<div class="empty">まだ商品がありません。<br>右下の「＋」から登録してください。</div>${creditHtml()}`;
       return;
     }
-    const rows = sortedRows(data.items);
+    const rows = sortedRows(activeItems());
     const soon = rows.filter((r) => r.d.level);
     const mode = localStorage.getItem(GROUP_MODE) === 'cat' ? 'cat' : 'loc';
     const groups = groupsOf(mode);
@@ -213,7 +215,7 @@
       </div>
       <div class="tiles">
         ${groups.map((g) => tile(groupHref(mode, g.key), g.label, g.items)).join('')}
-        ${tile('#group/all', 'すべて', data.items)}
+        ${tile('#group/all', 'すべて', activeItems())}
       </div>
       ${creditHtml()}`;
     view.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
@@ -224,9 +226,9 @@
 
   function renderGroup(mode, key) {
     let items; let title;
-    if (mode === 'all') { items = data.items; title = 'すべて'; }
-    else if (mode === 'cat') { items = data.items.filter((i) => L.categoryById(i.category).id === key); title = L.categoryById(key).name; }
-    else { items = data.items.filter((i) => (i.location || '') === key); title = key || '置き場所なし'; }
+    if (mode === 'all') { items = activeItems(); title = 'すべて'; }
+    else if (mode === 'cat') { items = activeItems().filter((i) => L.categoryById(i.category).id === key); title = L.categoryById(key).name; }
+    else { items = activeItems().filter((i) => (i.location || '') === key); title = key || '置き場所なし'; }
     setHeader(title, true, true);
     rememberList();
     view.innerHTML = items.length
@@ -245,7 +247,7 @@
   function renderUsual() {
     setHeader('いつもの', false, false, 'usual');
     rememberList();
-    const items = data.items.filter((i) => i.usual);
+    const items = activeItems().filter((i) => i.usual);
     if (items.length === 0) {
       view.innerHTML = `<div class="empty">「いつもの」はまだありません。<br>商品のページで「☆ いつものにする」を押すと、ここに集まります。</div>${creditHtml()}`;
       return;
@@ -290,6 +292,10 @@
 
     // 1. 登録済みの商品そのもの
     const same = data.items.find((i) => i.jan === jan);
+    if (same && same.archived) {
+      out.innerHTML = `<div class="verdict info">アーカイブ中の商品です</div>${itemBlock(same)}<a class="btn sub" href="#archive">アーカイブを開く</a>`;
+      return;
+    }
     if (same) {
       out.innerHTML = same.usual
         ? `<div class="verdict ok">✓ いつものです</div>${itemBlock(same)}<a class="btn" href="#item/${same.id}">買ったので記録する</a>`
@@ -297,7 +303,7 @@
       return;
     }
     // 2. NGに入っている商品
-    const ngOwner = data.items.find((i) => (i.ng || []).some((n) => n.jan === jan));
+    const ngOwner = activeItems().find((i) => (i.ng || []).some((n) => n.jan === jan));
     if (ngOwner) {
       const n = ngOwner.ng.find((x) => x.jan === jan);
       out.innerHTML = `<div class="verdict ng">✗ NGです：${esc(n.name)}</div>
@@ -318,7 +324,7 @@
     let matches = [];
     if (found) {
       const g = L.guessCategory(found.genre, found.rawName || found.name);
-      matches = data.items.filter((i) => i.usual).map((i) => ({
+      matches = activeItems().filter((i) => i.usual).map((i) => ({
         i,
         score: (g && L.categoryById(i.category).id === g.id ? 5 : 0) + L.similarity(found.rawName || found.name, i.name),
       })).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 3).map((x) => x.i);
@@ -338,6 +344,7 @@
   function renderItem(id) {
     const item = findItem(id);
     if (!item) { location.replace('#'); return; }
+    if (item.archived) { location.replace('#archive'); return; }
     setHeader(item.name, true);
     const d = describe(item);
     const p = d.p;
@@ -403,7 +410,14 @@
       </div>
 
       <button class="btn sub" id="editBtn">商品の情報を変える</button>
+      <button class="btn danger" id="archiveBtn">この商品をアーカイブする</button>
+      <p class="note" style="text-align:center">アーカイブすると一覧から消えます。⚙ 設定 →「アーカイブ」から戻したり、完全に削除したりできます。</p>
     `;
+    $('#archiveBtn').addEventListener('click', () => {
+      if (!confirm(`「${item.name}」をアーカイブしますか？（あとで戻せます）`)) return;
+      item.archived = Date.now();
+      if (save()) { toast('アーカイブしました'); location.replace(sessionStorage.getItem(LAST_LIST) || '#'); }
+    });
     $('#usualBtn').addEventListener('click', () => {
       item.usual = !item.usual;
       if (save()) { toast(item.usual ? '「いつもの」にしました' : '「いつもの」を外しました'); renderItem(id); }
@@ -525,7 +539,7 @@
 
         <button class="btn" type="submit">${item ? '保存する' : '登録する'}</button>
       </form>
-      ${item ? '<button class="btn danger" id="delItem">この商品を削除する</button>' : ''}
+      ${item ? '<button class="btn danger" id="delItem">この商品をアーカイブする</button>' : ''}
     `;
     bindSteppers(view);
 
@@ -558,13 +572,13 @@
         janResult.innerHTML = '<p class="note warn-text">JANコードの形が正しくありません（8けたか13けた）。</p>';
         return;
       }
-      const ngOwner = data.items.find((i) => (i.ng || []).some((n) => n.jan === jan));
+      const ngOwner = activeItems().find((i) => (i.ng || []).some((n) => n.jan === jan));
       if (ngOwner) {
         janResult.innerHTML += `<p class="note warn-text">このバーコードは「${esc(ngOwner.name)}」のNGに入っています。</p>`;
       }
       const dup = data.items.find((i) => i.jan === jan && (!item || i.id !== item.id));
       if (dup) {
-        janResult.innerHTML += `<p class="note warn-text">このバーコードは「${esc(dup.name)}」で登録済みです。<a href="#item/${dup.id}">その商品を開く</a></p>`;
+        janResult.innerHTML += `<p class="note warn-text">このバーコードは「${esc(dup.name)}」で登録済みです${dup.archived ? '（アーカイブ中）' : ''}。<a href="#item/${dup.id}">その商品を開く</a></p>`;
       }
       const keys = loadRelay();
       if (!keys.url || !keys.token) {
@@ -652,10 +666,9 @@
     });
     if (item) {
       $('#delItem').addEventListener('click', () => {
-        if (!confirm(`「${item.name}」と記録をすべて削除しますか？`)) return;
-        data.items = data.items.filter((i) => i.id !== item.id);
-        save();
-        location.replace(sessionStorage.getItem(LAST_LIST) || '#');
+        if (!confirm(`「${item.name}」をアーカイブしますか？（あとで戻せます）`)) return;
+        item.archived = Date.now();
+        if (save()) { toast('アーカイブしました'); location.replace(sessionStorage.getItem(LAST_LIST) || '#'); }
       });
     }
   }
@@ -763,6 +776,7 @@
     setHeader('設定', true);
     view.innerHTML = `
       <a class="panel menu-link" href="#categories"><b>種類の編集</b><span class="note">${L.getCategories().length}種類・追加や名前の変更、目安の日数</span></a>
+      <a class="panel menu-link" href="#archive"><b>アーカイブ</b><span class="note">${data.items.filter((i) => i.archived).length}品・戻す、完全に削除する</span></a>
       <a class="panel menu-link" href="#relay"><b>調べ先の設定</b><span class="note">バーコードで商品を調べる用：${loadRelay().url ? '設定済み' : '未設定'}</span></a>
       <details class="panel"><summary><b>データのバックアップ</b></summary>
         <p class="note">データはこの端末のブラウザの中だけに保存されています。機種変更やブラウザのデータ削除の前に書き出してください。</p>
@@ -773,6 +787,37 @@
       </details>
       ${creditHtml()}`;
     bindBackup();
+  }
+
+  // ---------- アーカイブ ----------
+  function renderArchive() {
+    setHeader('アーカイブ', true);
+    const list = data.items.filter((i) => i.archived).sort((a, b) => b.archived - a.archived);
+    view.innerHTML = list.length === 0
+      ? '<div class="empty">アーカイブした商品はありません。</div>'
+      : `<p class="note">アーカイブした商品は、在庫・いつもの・買い物チェックに出ません。完全に削除すると、記録ごと消えて戻せません。</p>
+        ${list.map((item) => `
+        <div class="panel archived">
+          <div class="arc-row">
+            ${thumbHtml(item, 'mini')}
+            <div class="info"><div class="name">${esc(item.name)}</div><div class="note">${fmtDateY(item.archived)}にアーカイブ</div></div>
+          </div>
+          <div class="row">
+            <button type="button" class="btn sub" data-restore="${item.id}">戻す</button>
+            <button type="button" class="btn danger" data-purge="${item.id}">完全に削除</button>
+          </div>
+        </div>`).join('')}`;
+    view.querySelectorAll('[data-restore]').forEach((b) => b.addEventListener('click', () => {
+      const item = findItem(b.dataset.restore);
+      delete item.archived;
+      if (save()) { toast('戻しました'); renderArchive(); }
+    }));
+    view.querySelectorAll('[data-purge]').forEach((b) => b.addEventListener('click', () => {
+      const item = findItem(b.dataset.purge);
+      if (!confirm(`「${item.name}」を完全に削除します。記録・いつもの・NGもすべて消え、元に戻せません。よろしいですか？`)) return;
+      data.items = data.items.filter((i) => i.id !== item.id);
+      if (save()) { toast('完全に削除しました'); renderArchive(); }
+    }));
   }
 
   // ---------- 種類の編集 ----------
@@ -875,13 +920,14 @@
       if (m) renderGroup(m[1], decodeURIComponent(m[2])); else renderHome();
     } else if (h === 'settings') renderSettings();
     else if (h === 'categories') renderCategories();
+    else if (h === 'archive') renderArchive();
     else if (h === 'relay') renderRelay();
     else renderHome();
   }
   // 戻るボタン：1つ上の画面へ
   function parentOf(h) {
     if (h.startsWith('#edit/')) return `#item/${h.slice(6)}`;
-    if (h === '#categories' || h === '#relay') return '#settings';
+    if (h === '#categories' || h === '#relay' || h === '#archive') return '#settings';
     if (h.startsWith('#item/') || h === '#new' || h.startsWith('#new/')) return sessionStorage.getItem(LAST_LIST) || '#';
     return '#';
   }

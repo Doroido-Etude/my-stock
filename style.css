@@ -211,3 +211,9 @@ label.check input { width: 22px; height: 22px; }
 .name.wrap { white-space: normal; }
 a.btn { text-align: center; text-decoration: none; }
 .cat-kw { margin-top: 6px; font-size: 14px; padding: 8px; }
+
+/* アーカイブ */
+.arc-row { display: flex; gap: 10px; align-items: center; }
+.arc-row .mini { width: 52px; height: 52px; flex: none; border-radius: 8px; object-fit: cover; background: var(--main-soft); display: flex; align-items: center; justify-content: center; }
+.arc-row .info { min-width: 0; }
+.archived .row .btn { margin-top: 10px; }
