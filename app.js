@@ -37,13 +37,20 @@
   }
   // 版3：「スキンケア」を足す（家で共有中のデータにも使う）。足したら true
   function addSkincare() {
-    if ((data.catVersion || 0) >= 3) return false;
+    if ((data.catVersion || 0) >= 4) return false;
+    // 版4：「洗剤・柔軟剤」を「洗濯用品」に（掃除の洗剤と混ざらないように）
+    const det = data.categories.find((c) => c.id === 'detergent');
+    if (det) {
+      if (det.name === '洗剤・柔軟剤') det.name = '洗濯用品';
+      if (det.keywords === '洗濯洗剤,衣料用洗剤,柔軟剤,漂白剤,洗剤') det.keywords = L.DEFAULT_CATEGORIES.find((x) => x.id === 'detergent').keywords;
+    }
+    if ((data.catVersion || 0) >= 3) { data.catVersion = 4; return true; }
     if (!data.categories.some((c) => c.id === 'skincare')) {
       const sk = Object.assign({}, L.DEFAULT_CATEGORIES.find((x) => x.id === 'skincare'));
       const i = data.categories.findIndex((c) => c.id === 'cleaning' || c.id === 'food' || c.id === 'other');
       if (i >= 0) data.categories.splice(i, 0, sk); else data.categories.push(sk);
     }
-    data.catVersion = 3;
+    data.catVersion = 4;
     return true;
   }
   initCategories();
@@ -212,7 +219,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10w';
+  const APP_VERSION = '2026-12-10x';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');

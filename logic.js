@@ -8,7 +8,7 @@
   // 種類は画面から追加・変更できる。ここは最初の1回だけ使う初期値。
   // keywords … 商品名やYahoo!のジャンル名にこの言葉が入っていたら、この種類に自動で分ける
   const DEFAULT_CATEGORIES = [
-    { id: 'detergent', name: '洗剤・柔軟剤', daysPerUnit: 30, keywords: '洗濯洗剤,衣料用洗剤,柔軟剤,漂白剤,洗剤' },
+    { id: 'detergent', name: '洗濯用品', daysPerUnit: 30, keywords: '洗濯,洗濯洗剤,衣料用洗剤,衣類用,柔軟剤,漂白剤,ランドリー,おしゃれ着,洗濯ネット' },
     { id: 'paper', name: '紙類', daysPerUnit: 5, keywords: 'トイレットペーパー,ティッシュ,キッチンペーパー,ペーパータオル' },
     { id: 'garbage', name: 'ゴミ袋', daysPerUnit: 3, keywords: 'ゴミ袋,ごみ袋,ポリ袋,ゴミ箱用' },
     { id: 'bath', name: 'シャンプー・せっけん', daysPerUnit: 45, keywords: 'シャンプー,コンディショナー,リンス,トリートメント,ボディソープ,ハンドソープ,石けん,石鹸,せっけん' },
