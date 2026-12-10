@@ -150,7 +150,7 @@
   const addBtn = $('#addBtn');
   const menuBtn = $('#menuBtn');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10e';
+  const APP_VERSION = '2026-12-10f';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -403,12 +403,11 @@
       ${item.photo ? `<img class="hero" src="${esc(item.photo)}" alt="">` : ''}
       <div class="mark-seg" role="radiogroup" aria-label="この商品の印">
         <button type="button" data-mark="usual" class="usual ${isUsual(item) ? 'on' : ''}">★ いつもの</button>
-        <button type="button" data-mark="" class="plain ${!item.mark ? 'on' : ''}">ふつう</button>
         <button type="button" data-mark="ng" class="ng ${isNg(item) ? 'on' : ''}">✗ NG</button>
       </div>
       <p class="note mark-help">${isUsual(item) ? 'うちで買うのはこれ。買い物チェックで「いつものです」と出ます。'
         : isNg(item) ? `前に買ってダメだったもの。買い物リストに出ず、買い物チェックで「NGです」と出ます。${item.ngMemo ? `<br>メモ：${esc(item.ngMemo)}` : ''} <button type="button" class="link-btn" id="ngMemoBtn">メモを書く</button>`
-        : '「いつもの」か「NG」にすると、買い物チェックで見分けられます。'}</p>
+        : '「いつもの」か「NG」を押すと、買い物チェックで見分けられます。もう一度押すと外れます。'}</p>
       <div class="panel">
         <div class="note">${esc(item.location || '置き場所なし')} ・ ${esc(L.categoryById(item.category).name)}${item.jan ? ` ・ JAN ${esc(item.jan)}` : ''}</div>
         <div class="big">${esc(d.when)}</div>
@@ -464,8 +463,8 @@
       if (memo !== null) item.ngMemo = memo.trim();
     };
     view.querySelectorAll('.mark-seg [data-mark]').forEach((b) => b.addEventListener('click', () => {
-      const m = b.dataset.mark;
-      if (m === (item.mark || '')) return;
+      // 押すと付き、付いているものをもう一度押すと外れる
+      const m = b.dataset.mark === (item.mark || '') ? '' : b.dataset.mark;
       item.mark = m;
       if (m === 'ng' && !item.ngMemo) askMemo();
       if (save()) {
@@ -552,10 +551,9 @@
         <input id="dpu" type="number" inputmode="numeric" min="1" step="1" value="${item && item.daysPerUnit ? item.daysPerUnit : ''}" placeholder="">
         <div class="note" id="dpuNote"></div>
 
-        <label>印</label>
+        <label>印（どちらも付けなければ、ふつうの商品）</label>
         <div class="mark-seg" id="formMark">
           <button type="button" data-mark="usual" class="usual ${item && isUsual(item) ? 'on' : ''}">★ いつもの</button>
-          <button type="button" data-mark="" class="plain ${!item || !item.mark ? 'on' : ''}">ふつう</button>
           <button type="button" data-mark="ng" class="ng ${item && isNg(item) ? 'on' : ''}">✗ NG</button>
         </div>
 
@@ -643,8 +641,8 @@
     }
     let formMark = item ? item.mark || '' : '';
     view.querySelectorAll('#formMark [data-mark]').forEach((b) => b.addEventListener('click', () => {
-      formMark = b.dataset.mark;
-      view.querySelectorAll('#formMark [data-mark]').forEach((x) => x.classList.toggle('on', x === b));
+      formMark = formMark === b.dataset.mark ? '' : b.dataset.mark;
+      view.querySelectorAll('#formMark [data-mark]').forEach((x) => x.classList.toggle('on', x.dataset.mark === formMark));
     }));
     let catTouched = !!item;
     $('#category').addEventListener('change', (ev) => { if (ev.isTrusted) catTouched = true; });
