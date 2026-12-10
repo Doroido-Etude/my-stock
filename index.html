@@ -12,7 +12,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="my-stock">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="style.css?v=20261210o">
+  <link rel="stylesheet" href="style.css?v=20261210p">
 </head>
 <body>
   <header class="bar">
@@ -24,7 +24,6 @@
     <button id="archiveIcon" class="icon-btn hdr" hidden aria-label="アーカイブ" title="アーカイブ">
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>
     </button>
-    <button id="menuBtn" class="icon-btn menu" aria-label="設定">⚙</button>
   </header>
 
   <main id="view"></main>
@@ -36,12 +35,13 @@
     <a href="#list" data-tab="list"><span class="ti">📝<span id="listBadge" class="tab-badge" hidden>0</span></span>買い物リスト</a>
     <a href="#usual" data-tab="usual"><span class="ti">★</span>いつもの</a>
     <a href="#check" data-tab="check"><span class="ti">🛒</span>買い物チェック</a>
+    <a href="#settings" data-tab="settings"><span class="ti">⚙</span>設定</a>
   </nav>
 
-  <script src="firebase-config.js?v=20261210o"></script>
-  <script src="cloud.js?v=20261210o"></script>
-  <script src="logic.js?v=20261210o"></script>
-  <script src="barcode.js?v=20261210o"></script>
-  <script src="app.js?v=20261210o"></script>
+  <script src="firebase-config.js?v=20261210p"></script>
+  <script src="cloud.js?v=20261210p"></script>
+  <script src="logic.js?v=20261210p"></script>
+  <script src="barcode.js?v=20261210p"></script>
+  <script src="app.js?v=20261210p"></script>
 </body>
 </html>

@@ -194,11 +194,11 @@
   const titleEl = $('#title');
   const backBtn = $('#backBtn');
   const addBtn = $('#addBtn');
-  const menuBtn = $('#menuBtn');
+  const headerBar = $('header.bar');
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10o';
+  const APP_VERSION = '2026-12-10p';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -206,7 +206,9 @@
     // 下のタブで開いている画面がわかるので、タブの画面では上の文字を出さない
     titleEl.textContent = back ? title : '';
     backBtn.hidden = !back;
-    menuBtn.hidden = !!back;
+    // タブの画面では上の帯ごと出さない（画面を広く使う）
+    headerBar.hidden = !back;
+    document.body.classList.toggle('no-bar', !back);
     editIcon.hidden = true;
     archiveIcon.hidden = true;
     // 下のタブはどの画面でも出す（すぐホームなどに戻れるように）
@@ -215,7 +217,8 @@
     const fromList = { '#list': 'list', '#usual': 'usual', '#check': 'check' };
     const h = location.hash;
     const sub = h.startsWith('#item/') || h.startsWith('#edit/') || h.startsWith('#new');
-    const active = tab || (!back ? 'home' : sub ? (fromList[sessionStorage.getItem(LAST_LIST)] || 'home') : '');
+    const setSub = ['#categories', '#relay', '#archive', '#family'].includes(h);
+    const active = tab || (!back ? 'home' : sub ? (fromList[sessionStorage.getItem(LAST_LIST)] || 'home') : setSub ? 'settings' : '');
     tabs.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.tab === active));
     {
       const n = activeItems().filter((i) => !isNg(i) && describe(i).level).length;
@@ -815,7 +818,7 @@
 
   // ---------- 設定メニュー ----------
   function renderSettings() {
-    setHeader('設定', true);
+    setHeader('設定', false, false, 'settings');
     view.innerHTML = `
       <a class="panel menu-link" href="#family"><b>家族で共有</b><span class="note">${esc(familyStatus())}</span></a>
       <a class="panel menu-link" href="#categories"><b>種類の編集</b><span class="note">${L.getCategories().length}種類・追加や名前の変更、目安の日数</span></a>
@@ -1198,7 +1201,6 @@
   }
   window.addEventListener('hashchange', route);
   backBtn.addEventListener('click', () => { location.hash = parentOf(location.hash); });
-  menuBtn.addEventListener('click', () => { location.hash = 'settings'; });
   addBtn.addEventListener('click', () => { location.hash = 'new'; });
   route();
 

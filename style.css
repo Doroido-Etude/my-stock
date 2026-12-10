@@ -279,3 +279,8 @@ a.btn { text-align: center; text-decoration: none; }
 .tabs a { margin: 5px 2px; border-radius: 12px; padding: 5px 0 6px; }
 .tabs a.on { background: var(--main); color: #fff; font-weight: bold; }
 .bar { min-height: 50px; }
+
+/* 上の帯はタブの画面では出さない */
+header.bar[hidden] { display: none; }
+body.no-bar main { padding-top: calc(12px + env(safe-area-inset-top)); }
+.tabs a { white-space: nowrap; font-size: 10.5px; }
