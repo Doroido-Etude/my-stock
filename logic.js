@@ -4,20 +4,25 @@
 
   const DAY = 24 * 60 * 60 * 1000;
 
-  // 種類ごとの仮の目安（1つで約何日もつか）。実績がまだ無いときだけ使う。
-  const CATEGORIES = [
+  // 種類の初期値と、1つで約何日もつかの仮の目安（実績がまだ無いときだけ使う）。
+  // 種類は画面から追加・変更できる。ここは最初の1回だけ使う初期値。
+  const DEFAULT_CATEGORIES = [
     { id: 'detergent', name: '洗剤・柔軟剤', daysPerUnit: 30 },
-    { id: 'paper', name: '紙類（トイレットペーパー・ティッシュなど）', daysPerUnit: 5 },
+    { id: 'paper', name: '紙類', daysPerUnit: 5 },
     { id: 'garbage', name: 'ゴミ袋', daysPerUnit: 3 },
-    { id: 'bath', name: 'シャンプー・せっけん類', daysPerUnit: 45 },
-    { id: 'oral', name: '歯みがき・ハブラシ', daysPerUnit: 30 },
+    { id: 'bath', name: 'シャンプー・せっけん', daysPerUnit: 45 },
+    { id: 'oral', name: '歯みがき', daysPerUnit: 30 },
     { id: 'cleaning', name: '掃除用品', daysPerUnit: 30 },
-    { id: 'kitchen', name: '台所用品（ラップ・スポンジなど）', daysPerUnit: 20 },
+    { id: 'kitchen', name: '台所用品', daysPerUnit: 20 },
     { id: 'other', name: 'その他', daysPerUnit: 30 },
   ];
+  const UNSORTED = { id: '', name: '未分類', daysPerUnit: 30 };
 
+  let categories = DEFAULT_CATEGORIES.map((c) => Object.assign({}, c));
+  function setCategories(list) { categories = list; }
+  function getCategories() { return categories; }
   function categoryById(id) {
-    return CATEGORIES.find((c) => c.id === id) || CATEGORIES[CATEGORIES.length - 1];
+    return categories.find((c) => c.id === id) || UNSORTED;
   }
 
   // 0.5単位に丸める
@@ -90,7 +95,7 @@
     return { status: 'ok', lastStock, estimate, rate, basis, emptyAt, daysLeft, lastDate: last.date };
   }
 
-  const api = { CATEGORIES, categoryById, roundHalf, sortedEvents, usageRates, predict, DAY };
+  const api = { DEFAULT_CATEGORIES, UNSORTED, setCategories, getCategories, categoryById, roundHalf, sortedEvents, usageRates, predict, DAY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StockLogic = api;
 })(this);

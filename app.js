@@ -14,6 +14,13 @@
     return { items: [] };
   }
   let data = load();
+  function initCategories() {
+    if (!Array.isArray(data.categories) || data.categories.length === 0) {
+      data.categories = L.DEFAULT_CATEGORIES.map((c) => Object.assign({}, c));
+    }
+    L.setCategories(data.categories);
+  }
+  initCategories();
   function save() {
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
@@ -104,39 +111,113 @@
   const titleEl = $('#title');
   const backBtn = $('#backBtn');
   const addBtn = $('#addBtn');
+  const menuBtn = $('#menuBtn');
+  const APP_NAME = 'my-stock';
+  const LAST_LIST = 'stock-goyomi-lastlist';
 
-  function setHeader(title, back) {
+  function setHeader(title, back, showAdd) {
     titleEl.textContent = title;
     backBtn.hidden = !back;
-    addBtn.hidden = !!back;
-    document.title = title;
+    menuBtn.hidden = !!back;
+    addBtn.hidden = showAdd === undefined ? !!back : !showAdd;
+    document.title = back ? `${title} - ${APP_NAME}` : APP_NAME;
   }
 
-  function renderList() {
-    setHeader('my-stock', false);
-    if (data.items.length === 0) {
-      view.innerHTML = `<div class="empty">まだ商品がありません。<br>右下の「＋」から登録してください。</div>${backupHtml()}`;
-      bindBackup();
-      return;
-    }
-    const rows = data.items.map((item) => ({ item, d: describe(item) }))
-      .sort((a, b) => a.d.order - b.d.order);
-    view.innerHTML = rows.map(({ item, d }) => `
+  function cardHtml(item, d) {
+    return `
       <a class="card ${d.level}" href="#item/${item.id}">
         ${thumbHtml(item, 'thumb')}
         <div class="info">
           <div class="name">${esc(item.name)}</div>
-          <div class="meta">${esc(item.location || '置き場所なし')} ・ ${esc(L.categoryById(item.category).name.replace(/（.*）/, ''))}</div>
+          <div class="meta">${esc(item.location || '置き場所なし')} ・ ${esc(L.categoryById(item.category).name)}</div>
           <div class="when">${esc(d.when)}</div>
           ${d.p.status === 'ok' || d.p.status === 'stable' ? `<div class="meta">今およそ ${fmtNum(d.p.estimate)} 個</div>` : ''}
         </div>
-      </a>`).join('') + backupHtml();
-    bindBackup();
+      </a>`;
+  }
+  function sortedRows(items) {
+    return items.map((item) => ({ item, d: describe(item) })).sort((a, b) => a.d.order - b.d.order);
+  }
+  const GROUP_MODE = 'stock-goyomi-groupby';
+  // 置き場所 or 種類 ごとにまとめる
+  function groupsOf(mode) {
+    const map = new Map();
+    if (mode === 'cat') {
+      L.getCategories().forEach((c) => map.set(c.id, { key: c.id, label: c.name, items: [] }));
+    }
+    data.items.forEach((item) => {
+      let key; let label;
+      if (mode === 'cat') {
+        const c = L.categoryById(item.category);
+        key = c.id; label = c.name;
+      } else {
+        key = item.location || ''; label = item.location || '置き場所なし';
+      }
+      if (!map.has(key)) map.set(key, { key, label, items: [] });
+      map.get(key).items.push(item);
+    });
+    return Array.from(map.values()).filter((g) => g.items.length > 0);
+  }
+  function groupHref(mode, key) { return `#group/${mode}/${encodeURIComponent(key)}`; }
+  function rememberList() { sessionStorage.setItem(LAST_LIST, location.hash || '#'); }
+
+  function renderHome() {
+    setHeader(APP_NAME, false);
+    rememberList();
+    if (data.items.length === 0) {
+      view.innerHTML = `<div class="empty">まだ商品がありません。<br>右下の「＋」から登録してください。</div>${creditHtml()}`;
+      return;
+    }
+    const rows = sortedRows(data.items);
+    const soon = rows.filter((r) => r.d.level);
+    const mode = localStorage.getItem(GROUP_MODE) === 'cat' ? 'cat' : 'loc';
+    const groups = groupsOf(mode);
+    const tile = (href, label, items) => {
+      const r = sortedRows(items);
+      const n = r.filter((x) => x.d.level).length;
+      const pics = r.slice(0, 3).map(({ item }) => thumbHtml(item, 'mini')).join('');
+      return `<a class="tile${n ? ' has-soon' : ''}" href="${href}">
+        <div class="pics">${pics}</div>
+        <div class="tile-name">${esc(label)}</div>
+        <div class="meta">${items.length}品${n ? `<span class="soon-badge">そろそろ ${n}</span>` : ''}</div>
+      </a>`;
+    };
+    view.innerHTML = `
+      <h2 class="sec">そろそろなくなりそう</h2>
+      ${soon.length ? soon.map(({ item, d }) => cardHtml(item, d)).join('') : '<p class="note calm">1週間以内になくなりそうなものはありません。</p>'}
+      <div class="sec-row">
+        <h2 class="sec">見る</h2>
+        <div class="seg" role="tablist">
+          <button type="button" data-mode="loc" class="${mode === 'loc' ? 'on' : ''}">置き場所</button>
+          <button type="button" data-mode="cat" class="${mode === 'cat' ? 'on' : ''}">種類</button>
+        </div>
+      </div>
+      <div class="tiles">
+        ${groups.map((g) => tile(groupHref(mode, g.key), g.label, g.items)).join('')}
+        ${tile('#group/all', 'すべて', data.items)}
+      </div>
+      ${creditHtml()}`;
+    view.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+      localStorage.setItem(GROUP_MODE, b.dataset.mode);
+      renderHome();
+    }));
+  }
+
+  function renderGroup(mode, key) {
+    let items; let title;
+    if (mode === 'all') { items = data.items; title = 'すべて'; }
+    else if (mode === 'cat') { items = data.items.filter((i) => L.categoryById(i.category).id === key); title = L.categoryById(key).name; }
+    else { items = data.items.filter((i) => (i.location || '') === key); title = key || '置き場所なし'; }
+    setHeader(title, true, true);
+    rememberList();
+    view.innerHTML = items.length
+      ? sortedRows(items).map(({ item, d }) => cardHtml(item, d)).join('')
+      : '<div class="empty">ここには商品がありません。</div>';
   }
 
   function renderItem(id) {
     const item = findItem(id);
-    if (!item) { location.hash = ''; return; }
+    if (!item) { location.replace('#'); return; }
     setHeader(item.name, true);
     const d = describe(item);
     const p = d.p;
@@ -222,7 +303,7 @@
 
   function renderForm(id) {
     const item = id ? findItem(id) : null;
-    if (id && !item) { location.hash = ''; return; }
+    if (id && !item) { location.replace('#'); return; }
     setHeader(item ? '商品の情報を変える' : '商品を登録', true);
     let photo = item ? item.photo || '' : '';
     const locations = Array.from(new Set(DEFAULT_LOCATIONS.concat(data.items.map((i) => i.location).filter(Boolean))));
@@ -254,7 +335,8 @@
         <input id="name" required maxlength="60" value="${esc(item ? item.name : '')}" placeholder="例：トイレットペーパー ダブル">
 
         <label for="category">種類</label>
-        <select id="category">${L.CATEGORIES.map((c) => `<option value="${c.id}" ${item && item.category === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+        <select id="category">${L.getCategories().map((c) => `<option value="${c.id}" ${item && item.category === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}${item && L.categoryById(item.category) === L.UNSORTED ? '<option value="" selected>未分類</option>' : ''}</select>
+        <div class="note">種類は「⚙ 設定 → 種類の編集」で増やせます。</div>
 
         <label for="loc">置き場所</label>
         <input id="loc" list="locList" maxlength="30" value="${esc(item ? item.location : '')}" placeholder="えらぶか、書きこむ">
@@ -307,7 +389,7 @@
       }
       const keys = loadRelay();
       if (!keys.url || !keys.token) {
-        janResult.innerHTML += '<p class="note">商品名と写真を自動で調べるには、先に<a href="#settings">調べ先の設定</a>が必要です。今は名前と写真を手で入れてください（JANコードは保存されます）。</p>';
+        janResult.innerHTML += '<p class="note">商品名と写真を自動で調べるには、先に<a href="#relay">調べ先の設定</a>が必要です。今は名前と写真を手で入れてください（JANコードは保存されます）。</p>';
         return;
       }
       janResult.insertAdjacentHTML('beforeend', '<p class="note" id="janLoading">Yahoo!ショッピングで調べています…</p>');
@@ -336,7 +418,7 @@
       } catch (e) {
         const loading = $('#janLoading'); if (loading) loading.remove();
         const msg = e instanceof B.LookupError ? e.message : '調べている途中でエラーが出ました。';
-        janResult.insertAdjacentHTML('beforeend', `<p class="note warn-text">${esc(msg)}${e.kind === 'auth' || e.kind === 'nokey' ? ' <a href="#settings">設定を開く</a>' : ''}</p>`);
+        janResult.insertAdjacentHTML('beforeend', `<p class="note warn-text">${esc(msg)}${e.kind === 'auth' || e.kind === 'nokey' ? ' <a href="#relay">設定を開く</a>' : ''}</p>`);
       }
     }
     $('#scanBtn').addEventListener('click', async () => {
@@ -383,7 +465,7 @@
         if (!confirm(`「${item.name}」と記録をすべて削除しますか？`)) return;
         data.items = data.items.filter((i) => i.id !== item.id);
         save();
-        location.replace('#');
+        location.replace(sessionStorage.getItem(LAST_LIST) || '#');
       });
     }
   }
@@ -439,7 +521,7 @@
   function loadRelay() {
     try { return JSON.parse(localStorage.getItem(RELAY_KEY)) || {}; } catch (e) { return {}; }
   }
-  function renderSettings() {
+  function renderRelay() {
     setHeader('調べ先の設定', true);
     const k = loadRelay();
     view.innerHTML = `
@@ -469,7 +551,7 @@
       ev.preventDefault();
       localStorage.setItem(RELAY_KEY, JSON.stringify(read()));
       toast('保存しました');
-      history.back();
+      location.replace('#settings');
     });
     $('#relayTest').addEventListener('click', async () => {
       const out = $('#relayTestResult');
@@ -484,24 +566,87 @@
     });
   }
 
-  // ---------- バックアップ ----------
-  function backupHtml() {
-    return `<a class="panel settings-link" href="#settings">調べ先の設定（バーコードで商品を調べる用）${loadRelay().url ? '：設定済み' : '：未設定'}</a>
-    <details class="panel"><summary>データのバックアップ</summary>
-      <p class="note">データはこの端末のブラウザの中だけに保存されています。機種変更やブラウザのデータ削除の前に書き出してください。</p>
-      <button class="btn sub" id="exportBtn">ファイルに書き出す</button>
-      <label class="btn sub" style="text-align:center;color:var(--main)">ファイルから読みこむ
-        <input id="importInput" type="file" accept="application/json,.json" hidden>
-      </label>
-    </details>
-    <p class="credit">${YAHOO_CREDIT}</p>`;
+  function creditHtml() { return `<p class="credit">${YAHOO_CREDIT}</p>`; }
+
+  // ---------- 設定メニュー ----------
+  function renderSettings() {
+    setHeader('設定', true);
+    view.innerHTML = `
+      <a class="panel menu-link" href="#categories"><b>種類の編集</b><span class="note">${L.getCategories().length}種類・追加や名前の変更、目安の日数</span></a>
+      <a class="panel menu-link" href="#relay"><b>調べ先の設定</b><span class="note">バーコードで商品を調べる用：${loadRelay().url ? '設定済み' : '未設定'}</span></a>
+      <details class="panel"><summary><b>データのバックアップ</b></summary>
+        <p class="note">データはこの端末のブラウザの中だけに保存されています。機種変更やブラウザのデータ削除の前に書き出してください。</p>
+        <button class="btn sub" id="exportBtn">ファイルに書き出す</button>
+        <label class="btn sub" style="text-align:center;color:var(--main)">ファイルから読みこむ
+          <input id="importInput" type="file" accept="application/json,.json" hidden>
+        </label>
+      </details>
+      ${creditHtml()}`;
+    bindBackup();
   }
+
+  // ---------- 種類の編集 ----------
+  function renderCategories() {
+    setHeader('種類の編集', true);
+    // 編集中の下書き（保存するまでデータは変えない）
+    let draft = L.getCategories().map((c) => Object.assign({}, c));
+    const countOf = (id) => data.items.filter((i) => i.category === id).length;
+    const draw = () => {
+      view.innerHTML = `
+        <form class="panel" id="catForm">
+          <p class="note">「目安」は、使った記録がまだ無い商品のなくなる日を出すときに使う、1つで約何日もつかの日数です。</p>
+          <div class="cat-head"><span>名前</span><span>目安（日）</span><span></span></div>
+          ${draft.map((c, i) => `
+            <div class="cat-row" data-i="${i}">
+              <input class="cat-name" maxlength="20" value="${esc(c.name)}" required aria-label="種類の名前">
+              <input class="cat-days" type="number" inputmode="numeric" min="1" step="1" value="${c.daysPerUnit}" required aria-label="目安の日数">
+              <button type="button" class="link-btn cat-del" aria-label="削除">削除</button>
+            </div>
+            <div class="note cat-count">${countOf(c.id)}品</div>`).join('')}
+          <button type="button" class="btn sub" id="catAdd">＋ 種類を追加</button>
+          <button type="submit" class="btn">保存する</button>
+        </form>`;
+      const sync = () => {
+        view.querySelectorAll('.cat-row').forEach((row) => {
+          const c = draft[Number(row.dataset.i)];
+          c.name = row.querySelector('.cat-name').value.trim();
+          c.daysPerUnit = Math.max(1, parseInt(row.querySelector('.cat-days').value, 10) || 30);
+        });
+      };
+      view.querySelectorAll('.cat-del').forEach((b) => b.addEventListener('click', () => {
+        sync();
+        const i = Number(b.closest('.cat-row').dataset.i);
+        const n = countOf(draft[i].id);
+        if (n && !confirm(`「${draft[i].name}」には${n}品あります。削除すると、その商品は「未分類」になります。よろしいですか？`)) return;
+        draft.splice(i, 1);
+        draw();
+      }));
+      $('#catAdd').addEventListener('click', () => {
+        sync();
+        draft.push({ id: 'c' + uid(), name: '', daysPerUnit: 30 });
+        draw();
+        const names = view.querySelectorAll('.cat-name');
+        names[names.length - 1].focus();
+      });
+      $('#catForm').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        sync();
+        if (draft.some((c) => !c.name)) { alert('名前が空の種類があります。'); return; }
+        data.categories = draft;
+        L.setCategories(data.categories);
+        if (save()) { toast('保存しました'); location.replace('#settings'); }
+      });
+    };
+    draw();
+  }
+
+  // ---------- バックアップ ----------
   function bindBackup() {
     $('#exportBtn').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `stock-goyomi-${todayInput()}.json`;
+      a.download = `my-stock-${todayInput()}.json`;
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -514,9 +659,10 @@
         if (!d || !Array.isArray(d.items)) throw new Error('format');
         if (!confirm(`${d.items.length}件の商品を読みこみます。今のデータは置きかわります。よろしいですか？`)) return;
         data = d;
+        initCategories();
         save();
         toast('読みこみました');
-        renderList();
+        location.hash = '';
       } catch (e) { alert('このファイルは読みこめませんでした。'); }
     });
   }
@@ -527,16 +673,26 @@
     window.scrollTo(0, 0);
     if (h.startsWith('item/')) renderItem(h.slice(5));
     else if (h === 'new') renderForm(null);
-    else if (h === 'settings') renderSettings();
     else if (h.startsWith('edit/')) renderForm(h.slice(5));
-    else renderList();
+    else if (h === 'group/all') renderGroup('all', '');
+    else if (h.startsWith('group/')) {
+      const m = h.match(/^group\/(loc|cat)\/(.*)$/);
+      if (m) renderGroup(m[1], decodeURIComponent(m[2])); else renderHome();
+    } else if (h === 'settings') renderSettings();
+    else if (h === 'categories') renderCategories();
+    else if (h === 'relay') renderRelay();
+    else renderHome();
+  }
+  // 戻るボタン：1つ上の画面へ
+  function parentOf(h) {
+    if (h.startsWith('#edit/')) return `#item/${h.slice(6)}`;
+    if (h === '#categories' || h === '#relay') return '#settings';
+    if (h.startsWith('#item/') || h === '#new') return sessionStorage.getItem(LAST_LIST) || '#';
+    return '#';
   }
   window.addEventListener('hashchange', route);
-  backBtn.addEventListener('click', () => {
-    const h = location.hash;
-    if (h.startsWith('#edit/')) location.hash = `item/${h.slice(6)}`;
-    else location.hash = '';
-  });
+  backBtn.addEventListener('click', () => { location.hash = parentOf(location.hash); });
+  menuBtn.addEventListener('click', () => { location.hash = 'settings'; });
   addBtn.addEventListener('click', () => { location.hash = 'new'; });
   route();
 
