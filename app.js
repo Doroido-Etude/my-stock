@@ -160,7 +160,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10j';
+  const APP_VERSION = '2026-12-10k';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
