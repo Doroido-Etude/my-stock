@@ -33,7 +33,19 @@
       data.catVersion = 2;
       try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* 次の保存で書く */ }
     }
+    if (addSkincare()) { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* 次の保存で書く */ } }
     L.setCategories(data.categories);
+  }
+  // 版3：「スキンケア」を足す（家で共有中のデータにも使う）。足したら true
+  function addSkincare() {
+    if ((data.catVersion || 0) >= 3) return false;
+    if (!data.categories.some((c) => c.id === 'skincare')) {
+      const sk = Object.assign({}, L.DEFAULT_CATEGORIES.find((x) => x.id === 'skincare'));
+      const i = data.categories.findIndex((c) => c.id === 'cleaning' || c.id === 'food' || c.id === 'other');
+      if (i >= 0) data.categories.splice(i, 0, sk); else data.categories.push(sk);
+    }
+    data.catVersion = 3;
+    return true;
   }
   initCategories();
   function save() {
@@ -187,7 +199,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10l';
+  const APP_VERSION = '2026-12-10m';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -891,7 +903,6 @@
     const draw = () => {
       view.innerHTML = `
         <form class="panel" id="catForm">
-          <p class="note">「目安」は、使った記録がまだ無い商品のなくなる日を出すときに使う、1つで約何日もつかの日数です。「見分ける言葉」は、バーコードで調べた商品名やYahoo!のジャンルにその言葉が入っていたら、その種類を自動で選ぶためのものです（カンマ区切り）。</p>
           <div class="cat-head"><span>名前</span><span>目安（日）</span><span></span></div>
           ${draft.map((c, i) => `
             <div class="cat-row" data-i="${i}">
@@ -985,7 +996,9 @@
       data.catVersion = house.catVersion || data.catVersion;
       data.markVersion = house.markVersion || data.markVersion;
       data.relay = house.relay || null;
+      const migrated = addSkincare();
       L.setCategories(data.categories);
+      if (migrated) cloudPush();
       try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* 次の保存で書く */ }
       if (fromOthers) rerender();
     }, (e) => {
