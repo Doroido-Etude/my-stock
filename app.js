@@ -167,8 +167,16 @@
   }
 
   // 予測の表示用まとめ
+  // 使い切りの物（ツナ缶など）：日数ではなく「何個以下で買い足す」で見る
+  const isCount = (item) => typeof item.reorderAt === 'number' && item.reorderAt >= 0;
   function describe(item) {
     const p = L.predict(item);
+    if (isCount(item) && p.status !== 'nodata') {
+      const n = p.lastStock;
+      const level = n <= 0 ? 'out' : n <= item.reorderAt ? 'soon' : '';
+      const when = n <= 0 ? 'なくなりました' : `残り${fmtNum(n)}個${level ? '・買い足し' : ''}`;
+      return { p: Object.assign({}, p, { status: 'count' }), level, when, order: level ? n - item.reorderAt - 1 : 1e8 + n };
+    }
     if (p.status === 'nodata') return { p, level: '', when: '在庫がまだ入っていません', order: 1e9 - 1 };
     if (p.status === 'stable') return { p, level: '', when: '最近は減っていません', order: 1e9 };
     const days = Math.floor(p.daysLeft);
@@ -198,7 +206,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10p';
+  const APP_VERSION = '2026-12-10q';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -439,7 +447,7 @@
     setHeader(item.name, true);
     const d = describe(item);
     const p = d.p;
-    const estHint = p.status === 'ok' ? L.roundHalf(p.estimate) : 0;
+    const estHint = p.status === 'ok' ? L.roundHalf(p.estimate) : p.status === 'count' ? p.lastStock : 0;
     const evs = L.sortedEvents(item).slice().reverse();
     view.innerHTML = `
       ${item.photo ? `<img class="hero" src="${esc(item.photo)}" alt="">` : ''}
@@ -452,6 +460,8 @@
         <div class="note">${esc(L.categoryById(item.category).name)}${item.jan ? ` ・ JAN ${esc(item.jan)}` : ''}</div>
         <div class="when-line ${d.level}">${esc(d.when)}</div>
         ${p.status === 'ok' || p.status === 'stable' ? `<div>今およそ ${fmtNum(p.estimate)} 個</div>` : ''}
+        ${isCount(item) ? `<div class="note">${fmtNum(item.reorderAt)}個以下で買い足し</div>` : ''}
+        ${p.status === 'count' && p.lastStock > 0 ? '<button type="button" class="btn" id="useOne">1個使った</button>' : ''}
       </div>
 
       <form class="panel" id="buyForm">
@@ -507,6 +517,10 @@
     }));
     if ($('#ngMemoBtn')) $('#ngMemoBtn').addEventListener('click', () => { askMemo(); if (save()) renderItem(id); });
     bindSteppers(view);
+    if ($('#useOne')) $('#useOne').addEventListener('click', () => {
+      item.events.push({ id: uid(), type: 'adjust', date: Date.now(), value: Math.max(0, L.roundHalf(p.lastStock - 1)) });
+      if (save()) renderItem(id);
+    });
 
     const calc = () => {
       const b = readHalf('before'), n = readHalf('bought');
@@ -574,8 +588,12 @@
         <select id="category">${L.getCategories().map((c) => `<option value="${c.id}" ${item && item.category === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}${item && L.categoryById(item.category) === L.UNSORTED ? '<option value="" selected>未分類</option>' : ''}</select>
 
 
+        <label for="reorder">何個以下で買い足すか（使い切りの物）</label>
+        <input id="reorder" type="number" inputmode="decimal" min="0" step="0.5" value="${item && isCount(item) ? item.reorderAt : ''}">
+        <div id="dpuBox">
         <label for="dpu">1つで約何日もつか</label>
         <input id="dpu" type="number" inputmode="numeric" min="1" step="1" value="${item && item.daysPerUnit ? item.daysPerUnit : ''}" placeholder="">
+        </div>
 
         <div class="mark-seg" id="formMark">
           <button type="button" data-mark="usual" class="usual ${item && isUsual(item) ? 'on' : ''}">★ いつもの</button>
@@ -602,6 +620,10 @@
     };
     $('#category').addEventListener('change', dpuNote);
     dpuNote();
+    // 買い足す個数を決めた物は、もつ日数を使わない
+    const dpuShow = () => { $('#dpuBox').hidden = $('#reorder').value.trim() !== ''; };
+    $('#reorder').addEventListener('input', dpuShow);
+    dpuShow();
 
     $('#photoInput').addEventListener('change', async (ev) => {
       const file = ev.target.files[0];
@@ -690,6 +712,7 @@
         name,
         category: $('#category').value,
         daysPerUnit: dpu > 0 ? dpu : null,
+        reorderAt: $('#reorder').value.trim() !== '' && parseFloat($('#reorder').value) >= 0 ? L.roundHalf(parseFloat($('#reorder').value)) : null,
         photo,
         jan: window.StockBarcode.validJan($('#jan').value.trim()) ? $('#jan').value.trim() : (item && item.jan) || '',
         mark: formMark,
