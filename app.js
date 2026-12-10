@@ -219,7 +219,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10x';
+  const APP_VERSION = '2026-12-10y';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -308,11 +308,32 @@
         <div class="meta">${items.length}品${n ? `<span class="soon-badge">そろそろ ${n}</span>` : ''}</div>
       </a>`;
     };
+    const q0 = sessionStorage.getItem(SEARCH_KEY) || '';
     view.innerHTML = `
-      <div class="tiles">
+      <div class="search-box"><input id="search" type="search" placeholder="🔍 さがす" autocomplete="off" value="${esc(q0)}"></div>
+      <div id="homeBody"></div>`;
+    const tilesHtml = `<div class="tiles">
         ${groups.map((g) => tile(groupHref(mode, g.key), g.label, g.items)).join('')}
         ${(() => { const pv = activeItems().filter((i) => i.private); return pv.length ? tile('#group/priv/', '🔒 ひみつ', pv) : ''; })()}
       </div>`;
+    const draw = () => {
+      const q = norm($('#search').value);
+      sessionStorage.setItem(SEARCH_KEY, $('#search').value);
+      if (!q) { $('#homeBody').innerHTML = tilesHtml; return; }
+      const hits = activeItems().filter((i) => norm([i.name, L.categoryById(i.category).name, i.jan, i.ngMemo, i.private ? 'ひみつ' : ''].join(' ')).includes(q));
+      $('#homeBody').innerHTML = hits.length
+        ? sortedRows(hits).map(({ item, d }) => cardHtml(item, d)).join('')
+        : '<div class="empty">見つかりませんでした。</div>';
+    };
+    $('#search').addEventListener('input', draw);
+    draw();
+  }
+  // 検索用：カタカナ→ひらがな、全角英数→半角、大文字→小文字、空白を除く
+  const SEARCH_KEY = 'stock-goyomi-search';
+  function norm(s) {
+    return String(s || '').normalize('NFKC').toLowerCase()
+      .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+      .replace(/\s+/g, '');
   }
 
   function renderGroup(mode, key) {
