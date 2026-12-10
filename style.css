@@ -273,3 +273,9 @@ a.btn { text-align: center; text-decoration: none; }
 .toast.dragging { transition: none; }
 .toast.out { opacity: 0; }
 .purge-all { margin-top: 16px; }
+
+/* 開いているタブをはっきり */
+.tabs { padding-left: 6px; padding-right: 6px; }
+.tabs a { margin: 5px 2px; border-radius: 12px; padding: 5px 0 6px; }
+.tabs a.on { background: var(--main); color: #fff; font-weight: bold; }
+.bar { min-height: 50px; }

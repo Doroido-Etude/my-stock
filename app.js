@@ -198,12 +198,13 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10n';
+  const APP_VERSION = '2026-12-10o';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
   function setHeader(title, back, showAdd, tab) {
-    titleEl.textContent = title;
+    // 下のタブで開いている画面がわかるので、タブの画面では上の文字を出さない
+    titleEl.textContent = back ? title : '';
     backBtn.hidden = !back;
     menuBtn.hidden = !!back;
     editIcon.hidden = true;
@@ -211,7 +212,10 @@
     // 下のタブはどの画面でも出す（すぐホームなどに戻れるように）
     tabs.hidden = false;
     document.body.classList.add('has-tabs');
-    const active = tab || (back ? '' : 'home');
+    const fromList = { '#list': 'list', '#usual': 'usual', '#check': 'check' };
+    const h = location.hash;
+    const sub = h.startsWith('#item/') || h.startsWith('#edit/') || h.startsWith('#new');
+    const active = tab || (!back ? 'home' : sub ? (fromList[sessionStorage.getItem(LAST_LIST)] || 'home') : '');
     tabs.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.tab === active));
     {
       const n = activeItems().filter((i) => !isNg(i) && describe(i).level).length;
@@ -291,7 +295,7 @@
     if (mode === 'all') { items = activeItems(); title = 'すべて'; }
     else if (mode === 'cat') { items = activeItems().filter((i) => L.categoryById(i.category).id === key); title = L.categoryById(key).name; }
     else { items = activeItems().filter((i) => (i.location || '') === key); title = key || '置き場所なし'; }
-    setHeader(title, true, true);
+    setHeader(title, true, true, 'home');
     rememberList();
     view.innerHTML = items.length
       ? sortedRows(items).map(({ item, d }) => cardHtml(item, d)).join('')
