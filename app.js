@@ -149,8 +149,10 @@
   const backBtn = $('#backBtn');
   const addBtn = $('#addBtn');
   const menuBtn = $('#menuBtn');
+  const editIcon = $('#editIcon');
+  const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10f';
+  const APP_VERSION = '2026-12-10g';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -158,6 +160,8 @@
     titleEl.textContent = title;
     backBtn.hidden = !back;
     menuBtn.hidden = !!back;
+    editIcon.hidden = true;
+    archiveIcon.hidden = true;
     tabs.hidden = !!back;
     document.body.classList.toggle('has-tabs', !back);
     tabs.querySelectorAll('a').forEach((a) => a.classList.toggle('on', a.dataset.tab === (tab || 'home')));
@@ -214,10 +218,10 @@
     setHeader(APP_NAME, false);
     rememberList();
     if (activeItems().length === 0) {
-      view.innerHTML = `<div class="empty">まだ商品がありません。<br>右下の「＋」から登録してください。</div>${creditHtml()}`;
+      view.innerHTML = '<div class="empty">まだ商品がありません。<br>右下の「＋」から登録してください。</div>';
       return;
     }
-    const mode = localStorage.getItem(GROUP_MODE) === 'cat' ? 'cat' : 'loc';
+    const mode = localStorage.getItem(GROUP_MODE) === 'loc' ? 'loc' : 'cat';
     const groups = groupsOf(mode);
     const tile = (href, label, items) => {
       const r = sortedRows(items);
@@ -231,16 +235,14 @@
     };
     view.innerHTML = `
       <div class="sec-row">
-        <h2 class="sec">見る</h2>
         <div class="seg" role="tablist">
-          <button type="button" data-mode="loc" class="${mode === 'loc' ? 'on' : ''}">置き場所</button>
           <button type="button" data-mode="cat" class="${mode === 'cat' ? 'on' : ''}">種類</button>
+          <button type="button" data-mode="loc" class="${mode === 'loc' ? 'on' : ''}">置き場所</button>
         </div>
       </div>
       <div class="tiles">
         ${groups.map((g) => tile(groupHref(mode, g.key), g.label, g.items)).join('')}
-      </div>
-      ${creditHtml()}`;
+      </div>`;
     view.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
       localStorage.setItem(GROUP_MODE, b.dataset.mode);
       renderHome();
@@ -265,7 +267,7 @@
     rememberList();
     const rows = sortedRows(activeItems().filter((i) => !isNg(i))).filter((r) => r.d.level);
     if (rows.length === 0) {
-      view.innerHTML = `<div class="empty">1週間以内になくなりそうなものはありません。</div>${creditHtml()}`;
+      view.innerHTML = '<div class="empty">1週間以内になくなりそうなものはありません。</div>';
       return;
     }
     // 種類ごとにまとめる（なくなる日が近い順のまま）
@@ -278,8 +280,7 @@
     view.innerHTML = `<p class="note">なくなった・1週間以内になくなりそうなもの ${rows.length}品</p>` +
       Array.from(groups.values()).map((g) => `
         <h2 class="sec">${esc(g.c.name)}</h2>
-        ${g.rows.map(({ item, d }) => cardHtml(item, d)).join('')}`).join('') +
-      creditHtml();
+        ${g.rows.map(({ item, d }) => cardHtml(item, d)).join('')}`).join('');
   }
 
   // ---------- いつもの ----------
@@ -295,7 +296,7 @@
     rememberList();
     const items = activeItems().filter(isUsual);
     if (items.length === 0) {
-      view.innerHTML = `<div class="empty">「いつもの」はまだありません。<br>商品のページで「☆ いつものにする」を押すと、ここに集まります。</div>${creditHtml()}`;
+      view.innerHTML = `<div class="empty">「いつもの」はまだありません。<br>商品のページで「★ いつもの」を押すと、ここに集まります。</div>`;
       return;
     }
     const groups = new Map();
@@ -303,7 +304,7 @@
     items.forEach((i) => groups.get(L.categoryById(i.category).id).items.push(i));
     view.innerHTML = Array.from(groups.values()).filter((g) => g.items.length).map((g) => `
       <h2 class="sec">${esc(g.c.name)}</h2>
-      <div class="usual-grid">${g.items.map(usualCardHtml).join('')}</div>`).join('') + creditHtml();
+      <div class="usual-grid">${g.items.map(usualCardHtml).join('')}</div>`).join('');
   }
 
   // ---------- 買い物チェック ----------
@@ -319,8 +320,7 @@
           <button type="button" class="btn sub" id="chkGo" style="margin:0;flex:1">調べる</button>
         </div>
       </div>
-      <div id="chkResult"></div>
-      ${creditHtml()}`;
+      <div id="chkResult"></div>`;
     const go = (jan) => checkJan(jan, $('#chkResult'));
     $('#chkScan').addEventListener('click', async () => {
       const code = await window.StockBarcode.scan();
@@ -382,11 +382,11 @@
       out.innerHTML = `<div class="verdict warn">⚠ いつものと違う商品かもしれません</div>${scannedHtml}
         <h2 class="sec">うちの「いつもの」はこちら</h2>
         <div class="usual-grid">${matches.map(usualCardHtml).join('')}</div>
-        <a class="btn sub" href="#new/${jan}">これも新しく登録する</a>`;
+        <a class="btn sub" href="#new/${jan}">これも新しく登録する</a>${creditHtml()}`;
     } else {
       out.innerHTML = `<div class="verdict info">登録されていない商品です</div>${scannedHtml}
         ${found ? '' : `<p class="note">${cfg.url ? 'Yahoo!ショッピングでは見つかりませんでした。' : '調べ先が未設定なので、商品名は分かりません。'}</p>`}
-        <a class="btn sub" href="#new/${jan}">この商品を登録する</a>`;
+        <a class="btn sub" href="#new/${jan}">この商品を登録する</a>${found ? creditHtml() : ''}`;
     }
   }
 
@@ -449,15 +449,15 @@
           </li>`).join('')}</ul>`}
       </div>
 
-      <button class="btn sub" id="editBtn">商品の情報を変える</button>
-      <button class="btn danger" id="archiveBtn">この商品をアーカイブする</button>
-      <p class="note" style="text-align:center">アーカイブすると一覧から消えます。⚙ 設定 →「アーカイブ」から戻したり、完全に削除したりできます。</p>
     `;
-    $('#archiveBtn').addEventListener('click', () => {
+    editIcon.hidden = false;
+    archiveIcon.hidden = false;
+    editIcon.onclick = () => { location.hash = `edit/${id}`; };
+    archiveIcon.onclick = () => {
       if (!confirm(`「${item.name}」をアーカイブしますか？（あとで戻せます）`)) return;
       item.archived = Date.now();
-      if (save()) { toast('アーカイブしました'); location.replace(sessionStorage.getItem(LAST_LIST) || '#'); }
-    });
+      if (save()) { toast('アーカイブしました（⚙ 設定 →「アーカイブ」から戻せます）'); location.replace(sessionStorage.getItem(LAST_LIST) || '#'); }
+    };
     const askMemo = () => {
       const memo = prompt('どこがダメでしたか？（メモ・空でもOK）', item.ngMemo || '');
       if (memo !== null) item.ngMemo = memo.trim();
@@ -503,7 +503,6 @@
       save();
       renderItem(id);
     }));
-    $('#editBtn').addEventListener('click', () => { location.hash = `edit/${id}`; });
   }
 
   function renderForm(id, presetJan) {
