@@ -3,7 +3,6 @@
   const L = window.StockLogic;
   const KEY = 'stock-goyomi-v1';
   const DAY = L.DAY;
-  const DEFAULT_LOCATIONS = ['洗面所の下', 'トイレの棚', 'キッチンの下', '玄関の収納', '押し入れ'];
 
   // ---------- 保存 ----------
   function load() {
@@ -199,7 +198,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10m';
+  const APP_VERSION = '2026-12-10n';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -231,7 +230,7 @@
         <div class="info">
           ${isUsual(item) ? '<div class="usual-mark">★ いつもの</div>' : ''}${isNg(item) ? '<div class="ng-mark">✗ NG（買わない）</div>' : ''}
           <div class="name">${esc(item.name)}</div>
-          <div class="meta">${esc(item.location || '置き場所なし')} ・ ${esc(L.categoryById(item.category).name)}</div>
+          <div class="meta">${esc(L.categoryById(item.category).name)}</div>
           <div class="when">${esc(d.when)}</div>
           ${d.p.status === 'ok' || d.p.status === 'stable' ? `<div class="meta">今およそ ${fmtNum(d.p.estimate)} 個</div>` : ''}
         </div>
@@ -240,8 +239,7 @@
   function sortedRows(items) {
     return items.map((item) => ({ item, d: describe(item) })).sort((a, b) => a.d.order - b.d.order);
   }
-  const GROUP_MODE = 'stock-goyomi-groupby';
-  // 置き場所 or 種類 ごとにまとめる
+  // 種類ごとにまとめる
   function groupsOf(mode) {
     const map = new Map();
     if (mode === 'cat') {
@@ -270,7 +268,7 @@
       view.innerHTML = '<div class="empty">まだ商品がありません。<br>右下の「＋」から登録してください。</div>';
       return;
     }
-    const mode = localStorage.getItem(GROUP_MODE) === 'loc' ? 'loc' : 'cat';
+    const mode = 'cat';
     const groups = groupsOf(mode);
     const tile = (href, label, items) => {
       const r = sortedRows(items);
@@ -283,19 +281,9 @@
       </a>`;
     };
     view.innerHTML = `
-      <div class="sec-row">
-        <div class="seg" role="tablist">
-          <button type="button" data-mode="cat" class="${mode === 'cat' ? 'on' : ''}">種類</button>
-          <button type="button" data-mode="loc" class="${mode === 'loc' ? 'on' : ''}">置き場所</button>
-        </div>
-      </div>
       <div class="tiles">
         ${groups.map((g) => tile(groupHref(mode, g.key), g.label, g.items)).join('')}
       </div>`;
-    view.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
-      localStorage.setItem(GROUP_MODE, b.dataset.mode);
-      renderHome();
-    }));
   }
 
   function renderGroup(mode, key) {
@@ -337,7 +325,6 @@
     return `<a class="usual-card" href="#item/${item.id}">
       ${item.photo ? `<img src="${esc(item.photo)}" alt="">` : '<div class="usual-noimg">📦</div>'}
       <div class="usual-name">${esc(item.name)}</div>
-      <div class="meta">${esc(item.location || '置き場所なし')}</div>
     </a>`;
   }
   function renderUsual() {
@@ -390,7 +377,7 @@
     const B = window.StockBarcode;
     if (!B.validJan(jan)) { out.innerHTML = '<div class="verdict ng">JANコードの形が正しくありません。</div>'; return; }
     const stockLine = (item) => { const d = describe(item); return `<div class="meta">${esc(d.when)}</div>`; };
-    const itemBlock = (item) => `<a class="card" href="#item/${item.id}">${thumbHtml(item, 'thumb')}<div class="info"><div class="name">${esc(item.name)}</div><div class="meta">${esc(item.location || '置き場所なし')}</div>${stockLine(item)}</div></a>`;
+    const itemBlock = (item) => `<a class="card" href="#item/${item.id}">${thumbHtml(item, 'thumb')}<div class="info"><div class="name">${esc(item.name)}</div>${stockLine(item)}</div></a>`;
 
     // 1. 登録済みの商品そのもの
     const same = data.items.find((i) => i.jan === jan);
@@ -455,7 +442,7 @@
       </div>
       ${isNg(item) ? `<p class="note mark-help">${item.ngMemo ? `メモ：${esc(item.ngMemo)} ` : ''}<button type="button" class="link-btn" id="ngMemoBtn">${item.ngMemo ? '直す' : 'メモを書く'}</button></p>` : ''}
       <div class="panel">
-        <div class="note">${esc(item.location || '置き場所なし')} ・ ${esc(L.categoryById(item.category).name)}${item.jan ? ` ・ JAN ${esc(item.jan)}` : ''}</div>
+        <div class="note">${esc(L.categoryById(item.category).name)}${item.jan ? ` ・ JAN ${esc(item.jan)}` : ''}</div>
         <div class="when-line ${d.level}">${esc(d.when)}</div>
         ${p.status === 'ok' || p.status === 'stable' ? `<div>今およそ ${fmtNum(p.estimate)} 個</div>` : ''}
       </div>
@@ -549,7 +536,6 @@
     if (id && !item) { location.replace('#'); return; }
     setHeader(item ? '商品の情報を変える' : '商品を登録', true);
     let photo = item ? item.photo || '' : '';
-    const locations = Array.from(new Set(DEFAULT_LOCATIONS.concat(data.items.map((i) => i.location).filter(Boolean))));
     view.innerHTML = `
       <div class="panel" id="janPanel">
         <h2>バーコードから調べる</h2>
@@ -580,9 +566,6 @@
         <label for="category">種類</label>
         <select id="category">${L.getCategories().map((c) => `<option value="${c.id}" ${item && item.category === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}${item && L.categoryById(item.category) === L.UNSORTED ? '<option value="" selected>未分類</option>' : ''}</select>
 
-        <label for="loc">置き場所</label>
-        <input id="loc" list="locList" maxlength="30" value="${esc(item ? item.location : '')}" placeholder="えらぶか、書きこむ">
-        <datalist id="locList">${locations.map((l) => `<option value="${esc(l)}">`).join('')}</datalist>
 
         <label for="dpu">1つで約何日もつか</label>
         <input id="dpu" type="number" inputmode="numeric" min="1" step="1" value="${item && item.daysPerUnit ? item.daysPerUnit : ''}" placeholder="">
@@ -699,7 +682,6 @@
       const fields = {
         name,
         category: $('#category').value,
-        location: $('#loc').value.trim(),
         daysPerUnit: dpu > 0 ? dpu : null,
         photo,
         jan: window.StockBarcode.validJan($('#jan').value.trim()) ? $('#jan').value.trim() : (item && item.jan) || '',
