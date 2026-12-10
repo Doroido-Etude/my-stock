@@ -169,7 +169,13 @@
   // 予測の表示用まとめ
   // 使い切りの物（ツナ缶など）：日数ではなく「何個以下で買い足す」で見る
   const isCount = (item) => typeof item.reorderAt === 'number' && item.reorderAt >= 0;
+  // 手で「買う」にした物は、予測に関係なく買い物リストの上に出す
   function describe(item) {
+    const d = describeAuto(item);
+    if (!item.needBuy) return d;
+    return Object.assign({}, d, { level: d.level || 'soon', when: `🛒 買う ・ ${d.when}`, order: -1e6 + (d.order || 0) / 1e6 });
+  }
+  function describeAuto(item) {
     const p = L.predict(item);
     if (isCount(item) && p.status !== 'nodata') {
       const n = p.lastStock;
@@ -206,7 +212,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10u';
+  const APP_VERSION = '2026-12-10v';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -471,6 +477,7 @@
         ${p.status === 'ok' || p.status === 'stable' ? `<div>今およそ ${fmtNum(p.estimate)} 個</div>` : ''}
         ${isCount(item) ? `<div class="note">${fmtNum(item.reorderAt)}個以下で買い足し</div>` : ''}
         ${p.status === 'count' && p.lastStock > 0 ? '<button type="button" class="btn" id="useOne">1個使った</button>' : ''}
+        <button type="button" class="btn ${item.needBuy ? 'sub' : 'buy-now'}" id="needBuy">${item.needBuy ? '買い物リストから外す' : '🛒 買い物リストに入れる'}</button>
       </div>
 
       <form class="panel" id="buyForm">
@@ -526,6 +533,10 @@
     }));
     if ($('#ngMemoBtn')) $('#ngMemoBtn').addEventListener('click', () => { askMemo(); if (save()) renderItem(id); });
     bindSteppers(view);
+    $('#needBuy').addEventListener('click', () => {
+      if (item.needBuy) delete item.needBuy; else item.needBuy = true;
+      if (save()) renderItem(id);
+    });
     if ($('#useOne')) $('#useOne').addEventListener('click', () => {
       item.events.push({ id: uid(), type: 'adjust', date: Date.now(), value: Math.max(0, L.roundHalf(p.lastStock - 1)) });
       if (save()) renderItem(id);
@@ -544,6 +555,7 @@
       const before = readHalf('before'), bought = readHalf('bought');
       if (before == null || before < 0 || bought == null || bought <= 0) { alert('数を0.5単位で入れてください（買った数は0.5以上）。'); return; }
       item.events.push({ id: uid(), type: 'purchase', date: dateFromInput($('#buyDate').value), before, bought });
+      delete item.needBuy;
       if (save()) renderItem(id);
     });
     $('#fixForm').addEventListener('submit', (ev) => {

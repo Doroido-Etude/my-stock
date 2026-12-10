@@ -288,3 +288,4 @@ body.no-bar main { padding-top: calc(12px + env(safe-area-inset-top)); }
 .url-pick { margin-top: 12px; }
 .url-pick summary { color: var(--main); cursor: pointer; font-size: 14px; }
 .url-pick .row { margin-top: 8px; }
+.btn.buy-now { background: var(--caution); color: #fff; }
