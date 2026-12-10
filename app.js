@@ -152,7 +152,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10g';
+  const APP_VERSION = '2026-12-10h';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -277,7 +277,7 @@
       if (!groups.has(c.id)) groups.set(c.id, { c, rows: [] });
       groups.get(c.id).rows.push(r);
     });
-    view.innerHTML = `<p class="note">なくなった・1週間以内になくなりそうなもの ${rows.length}品</p>` +
+    view.innerHTML =
       Array.from(groups.values()).map((g) => `
         <h2 class="sec">${esc(g.c.name)}</h2>
         ${g.rows.map(({ item, d }) => cardHtml(item, d)).join('')}`).join('');
@@ -313,7 +313,6 @@
     rememberList();
     view.innerHTML = `
       <div class="panel">
-        <p class="note" style="margin-top:0">お店で商品のバーコードを読むと、「いつもの」かどうかを調べます。</p>
         <button type="button" class="btn big-scan" id="chkScan">📷 バーコードを読み取る</button>
         <div class="row" style="margin-top:10px">
           <input id="chkJan" inputmode="numeric" pattern="[0-9]*" maxlength="13" placeholder="番号を手で入れる" style="flex:2">
@@ -405,15 +404,11 @@
         <button type="button" data-mark="usual" class="usual ${isUsual(item) ? 'on' : ''}">★ いつもの</button>
         <button type="button" data-mark="ng" class="ng ${isNg(item) ? 'on' : ''}">✗ NG</button>
       </div>
-      <p class="note mark-help">${isUsual(item) ? 'うちで買うのはこれ。買い物チェックで「いつものです」と出ます。'
-        : isNg(item) ? `前に買ってダメだったもの。買い物リストに出ず、買い物チェックで「NGです」と出ます。${item.ngMemo ? `<br>メモ：${esc(item.ngMemo)}` : ''} <button type="button" class="link-btn" id="ngMemoBtn">メモを書く</button>`
-        : '「いつもの」か「NG」を押すと、買い物チェックで見分けられます。もう一度押すと外れます。'}</p>
+      ${isNg(item) ? `<p class="note mark-help">${item.ngMemo ? `メモ：${esc(item.ngMemo)} ` : ''}<button type="button" class="link-btn" id="ngMemoBtn">${item.ngMemo ? '直す' : 'メモを書く'}</button></p>` : ''}
       <div class="panel">
         <div class="note">${esc(item.location || '置き場所なし')} ・ ${esc(L.categoryById(item.category).name)}${item.jan ? ` ・ JAN ${esc(item.jan)}` : ''}</div>
-        <div class="big">${esc(d.when)}</div>
-        ${p.status === 'ok' || p.status === 'stable' ? `
-          <div>今およそ <b>${fmtNum(p.estimate)}</b> 個（${fmtDateY(p.lastDate)}の記録では ${fmtNum(p.lastStock)} 個）</div>
-          <div class="note">${esc(basisText(p))}${p.rate > 0 ? `・1日に約${(p.rate).toFixed(2)}個` : ''}</div>` : ''}
+        <div class="when-line ${d.level}">${esc(d.when)}</div>
+        ${p.status === 'ok' || p.status === 'stable' ? `<div>今およそ ${fmtNum(p.estimate)} 個</div>` : ''}
       </div>
 
       <form class="panel" id="buyForm">
@@ -430,7 +425,6 @@
 
       <form class="panel" id="fixForm">
         <h2>在庫の数だけ直す</h2>
-        <div class="note">買っていないけれど、数え直したら違っていたときに使います。</div>
         <label for="fixDate">日付</label>
         <input id="fixDate" type="date" value="${todayInput()}" max="${todayInput()}">
         <label for="fixValue">今の在庫</label>
@@ -454,9 +448,8 @@
     archiveIcon.hidden = false;
     editIcon.onclick = () => { location.hash = `edit/${id}`; };
     archiveIcon.onclick = () => {
-      if (!confirm(`「${item.name}」をアーカイブしますか？（あとで戻せます）`)) return;
       item.archived = Date.now();
-      if (save()) { toast('アーカイブしました（⚙ 設定 →「アーカイブ」から戻せます）'); location.replace(sessionStorage.getItem(LAST_LIST) || '#'); }
+      if (save()) location.replace(sessionStorage.getItem(LAST_LIST) || '#');
     };
     const askMemo = () => {
       const memo = prompt('どこがダメでしたか？（メモ・空でもOK）', item.ngMemo || '');
@@ -515,7 +508,7 @@
       <div class="panel" id="janPanel">
         <h2>バーコードから調べる</h2>
         <button type="button" class="btn" id="scanBtn" style="margin-top:0">📷 バーコードを読み取る</button>
-        <label for="jan">JANコード（手で入れることもできます）</label>
+        <label for="jan">JANコード</label>
         <div class="row" style="align-items:stretch">
           <input id="jan" inputmode="numeric" pattern="[0-9]*" maxlength="13" value="${esc(item && item.jan ? item.jan : (presetJan || ''))}" placeholder="例：4901234567894" style="flex:2">
           <button type="button" class="btn sub" id="janSearch" style="margin:0;flex:1">調べる</button>
@@ -540,23 +533,20 @@
 
         <label for="category">種類</label>
         <select id="category">${L.getCategories().map((c) => `<option value="${c.id}" ${item && item.category === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}${item && L.categoryById(item.category) === L.UNSORTED ? '<option value="" selected>未分類</option>' : ''}</select>
-        <div class="note" id="catNote">種類は「⚙ 設定 → 種類の編集」で増やせます。</div>
 
         <label for="loc">置き場所</label>
         <input id="loc" list="locList" maxlength="30" value="${esc(item ? item.location : '')}" placeholder="えらぶか、書きこむ">
         <datalist id="locList">${locations.map((l) => `<option value="${esc(l)}">`).join('')}</datalist>
 
-        <label for="dpu">1つで約何日もつか（空欄なら種類の目安）</label>
+        <label for="dpu">1つで約何日もつか</label>
         <input id="dpu" type="number" inputmode="numeric" min="1" step="1" value="${item && item.daysPerUnit ? item.daysPerUnit : ''}" placeholder="">
-        <div class="note" id="dpuNote"></div>
 
-        <label>印（どちらも付けなければ、ふつうの商品）</label>
         <div class="mark-seg" id="formMark">
           <button type="button" data-mark="usual" class="usual ${item && isUsual(item) ? 'on' : ''}">★ いつもの</button>
           <button type="button" data-mark="ng" class="ng ${item && isNg(item) ? 'on' : ''}">✗ NG</button>
         </div>
 
-        ${item ? '' : `<label for="initial">今の在庫（わかれば）</label>${stepper('initial', '', 0, true)}`}
+        ${item ? '' : `<label for="initial">今の在庫</label>${stepper('initial', '', 0, true)}`}
 
         <button class="btn" type="submit">${item ? '保存する' : '登録する'}</button>
       </form>
@@ -572,7 +562,7 @@
     };
     showPhoto();
     const dpuNote = () => {
-      $('#dpuNote').textContent = `種類の目安：1つで約${L.categoryById($('#category').value).daysPerUnit}日。使った記録がたまると実績で計算します。`;
+      $('#dpu').placeholder = `${L.categoryById($('#category').value).daysPerUnit}`;
     };
     $('#category').addEventListener('change', dpuNote);
     dpuNote();
@@ -611,7 +601,6 @@
           return;
         }
         janResult.insertAdjacentHTML('beforeend', `
-          <p class="note">いつも使っているものをえらんでください。名前はあとで直せます。</p>
           <div class="cands">${list.map((c, i) => `
             <button type="button" class="cand" data-i="${i}">
               ${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy">` : '<div class="thumb">📦</div>'}
@@ -627,7 +616,6 @@
             $('#category').value = g.id;
             $('#category').dispatchEvent(new Event('change'));
             catTouched = false;
-            $('#catNote').textContent = `種類を「${g.name}」に自動で選びました${c.genre ? `（Yahoo!のジャンル：${c.genre}）` : ''}。違うときは選び直してください。`;
           }
           if (c.image) { photo = await imageUrlToData(c.image, 480); showPhoto(); }
           $('#name').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -688,9 +676,8 @@
     });
     if (item) {
       $('#delItem').addEventListener('click', () => {
-        if (!confirm(`「${item.name}」をアーカイブしますか？（あとで戻せます）`)) return;
         item.archived = Date.now();
-        if (save()) { toast('アーカイブしました'); location.replace(sessionStorage.getItem(LAST_LIST) || '#'); }
+        if (save()) location.replace(sessionStorage.getItem(LAST_LIST) || '#');
       });
     }
   }

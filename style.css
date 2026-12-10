@@ -242,3 +242,12 @@ a.btn { text-align: center; text-decoration: none; }
 /* ヘッダーのアイコン */
 .icon-btn.hdr { padding: 6px; font-size: 0; line-height: 0; }
 .icon-btn[hidden] { display: none; }
+
+/* 長い商品名は省略せずに折り返す・予測は本文と同じ大きさ */
+.card .name, .tile-name, .arc-row .name { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.usual-name { display: block; -webkit-line-clamp: unset; overflow: visible; overflow-wrap: anywhere; }
+.cand span { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.bar h1 { white-space: normal; overflow: visible; text-overflow: clip; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+.when-line { font-size: 16px; }
+.when-line.soon { color: var(--caution); font-weight: bold; }
+.when-line.out { color: var(--warn); font-weight: bold; }
