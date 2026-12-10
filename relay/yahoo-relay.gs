@@ -7,6 +7,8 @@
  *   TOKEN       … アプリと決めた合言葉（他の人に使われないようにするため。好きな英数字）
  *   GEMINI_KEY  … （任意）Google AI Studio で発行した Gemini API キー。写真から商品名を読むときに使う
  *   GEMINI_MODEL… （任意）使うモデル名。空なら gemini-3.8-flash
+ *   （GEMINI_KEY があれば、Yahoo!で見つからないJANを Gemini の Google検索で調べる。
+ *     そのときは "source":"google" と、Googleの規約で表示が必要な検索候補 "suggest"（HTML）も返す）
  *
  * 呼び方：<ウェブアプリのURL>?jan=4901234567894&token=合言葉
  * 返す形：{ "items": [ { "name": "...", "image": "https://...", "genre": "ラップ", "brand": "..." } ] }
@@ -67,9 +69,54 @@ function handle_(p) {
       brand: (h.brand && h.brand.name) || ''
     });
   });
-  var out = { items: items.slice(0, 6) };
+  var out = { items: items.slice(0, 6), source: 'yahoo' };
+  if (items.length === 0 && props.getProperty('GEMINI_KEY')) {
+    var g = searchJan_(jan, props);
+    if (g.error) return { items: [], searchError: g.error };
+    out = g;
+  }
   cache.put('jan2:' + jan, JSON.stringify(out), 21600);
   return out;
+}
+
+// Yahoo!にないJANを、GeminiにGoogle検索させて調べる
+function searchJan_(jan, props) {
+  var model = props.getProperty('GEMINI_MODEL') || 'gemini-3.8-flash';
+  var prompt = 'JANコード「' + jan + '」の商品を、Google検索で調べてください。' +
+    '検索結果にこのJANコードと商品名が一緒に書かれているときだけ、その商品名を答えてください。推測はしないでください。' +
+    '商品名にはブランド名・商品名・容量やサイズを含め、宣伝文句は入れないでください。' +
+    '答えは次の形のJSONだけにしてください：{"name":"商品名","brand":"メーカーや販売店","genre":"商品の種類（例：ラップ、収納ケース、ツナ缶）"}。' +
+    '見つからないときは {"name":""} としてください。';
+  var res;
+  try {
+    res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-goog-api-key': props.getProperty('GEMINI_KEY') },
+      payload: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }] }),
+      muteHttpExceptions: true
+    });
+  } catch (err) {
+    return { error: 'fetch' };
+  }
+  var code = res.getResponseCode();
+  if (code !== 200) return { error: 'gemini_' + code };
+  try {
+    var body = JSON.parse(res.getContentText());
+    var cand = body.candidates[0];
+    var text = cand.content.parts.map(function (x) { return x.text || ''; }).join('');
+    var m = text.match(/\{[\s\S]*\}/);
+    var r = m ? JSON.parse(m[0]) : {};
+    var meta = cand.groundingMetadata || {};
+    if (!r.name) return { items: [], source: 'google' };
+    return {
+      items: [{ name: String(r.name), brand: String(r.brand || ''), genre: String(r.genre || ''), image: '' }],
+      source: 'google',
+      suggest: (meta.searchEntryPoint && meta.searchEntryPoint.renderedContent) || ''
+    };
+  } catch (err) {
+    return { items: [], source: 'google' };
+  }
 }
 
 function doPost(e) {

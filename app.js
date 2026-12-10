@@ -206,7 +206,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10s';
+  const APP_VERSION = '2026-12-10t';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -416,9 +416,10 @@
     // 3. 登録されていない商品：Yahoo!で名前とジャンルを調べ、似ている「いつもの」を探す
     out.innerHTML = '<p class="note">登録されていない商品です。似ている「いつもの」を探しています…</p>';
     let found = null;
+    let credit = '';
     const cfg = loadRelay();
     if (cfg.url && cfg.token) {
-      try { found = (await B.lookup(jan, cfg))[0] || null; } catch (e) { found = null; }
+      try { const r = await B.lookup(jan, cfg); found = r[0] || null; credit = r.source === 'google' ? suggestHtml(r.suggest) : creditHtml(); } catch (e) { found = null; }
     }
     const scannedHtml = found
       ? `<div class="card scanned">${found.image ? `<img class="thumb" src="${esc(found.image)}" alt="">` : '<div class="thumb">📦</div>'}<div class="info"><div class="meta">読み取った商品</div><div class="name wrap">${esc(found.name)}</div></div></div>`
@@ -432,16 +433,20 @@
       out.innerHTML = `<div class="verdict warn">⚠ いつものと違う商品かもしれません</div>${scannedHtml}
         <h2 class="sec">うちの「いつもの」はこちら</h2>
         <div class="usual-grid">${matches.map(usualCardHtml).join('')}</div>
-        <a class="btn sub" href="#new/${jan}">これも新しく登録する</a>${creditHtml()}`;
+        <a class="btn sub" href="#new/${jan}">これも新しく登録する</a>${credit}`;
     } else {
       out.innerHTML = `<div class="verdict info">登録されていない商品です</div>${scannedHtml}
         ${found ? '' : `<p class="note">${cfg.url ? 'Yahoo!ショッピングでは見つかりませんでした。' : '調べ先が未設定なので、商品名は分かりません。'}</p>`}
         ${found ? '' : googleBtn(jan)}
-        <a class="btn sub" href="#new/${jan}">この商品を登録する</a>${found ? creditHtml() : ''}`;
+        <a class="btn sub" href="#new/${jan}">この商品を登録する</a>${found ? credit : ''}`;
     }
   }
 
   // どこにも見つからない商品（ニトリなどの自社品）は、ネットで名前を調べて手で入れる
+  // Gemini の Google検索で見つけたときは、Googleの規約どおり検索候補を表示する
+  const suggestHtml = (html) => (html
+    ? `<iframe class="g-suggest" sandbox="allow-popups allow-popups-to-escape-sandbox" srcdoc="${esc(html.replace(/<a /g, '<a target="_blank" '))}"></iframe>`
+    : '');
   const googleBtn = (jan) => `<a class="btn sub" href="https://www.google.com/search?q=${encodeURIComponent(jan)}" target="_blank" rel="noopener">Googleで調べる</a>`;
 
   function renderItem(id) {
@@ -674,7 +679,7 @@
               ${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy">` : '<div class="thumb">📦</div>'}
               <span>${esc(c.name)}</span>
             </button>`).join('')}</div>
-          <p class="credit">${YAHOO_CREDIT}</p>`);
+          ${list.source === 'google' ? suggestHtml(list.suggest) : `<p class="credit">${YAHOO_CREDIT}</p>`}`);
         janResult.querySelectorAll('.cand').forEach((btn) => btn.addEventListener('click', async () => {
           const c = list[Number(btn.dataset.i)];
           janResult.querySelectorAll('.cand').forEach((b) => b.classList.toggle('picked', b === btn));

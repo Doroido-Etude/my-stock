@@ -199,7 +199,10 @@
       seen.add(it.image || name);
       out.push({ name, image: it.image || '', genre: it.genre || '', brand: it.brand || '', rawName: String(it.name || '') });
     });
-    return out.slice(0, 6);
+    const list = out.slice(0, 6);
+    list.source = body.source || 'yahoo';
+    list.suggest = body.suggest || '';
+    return list;
   }
 
   window.StockBarcode = { validJan, scan, lookup, readPhoto, LookupError, cleanName };
