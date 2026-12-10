@@ -139,7 +139,36 @@
     yahoo_401: ['auth', 'Yahoo!のClient IDが正しくないようです。中継の YAHOO_APPID を確かめてください。'],
     yahoo_403: ['auth', 'Yahoo!のClient IDが使えない状態のようです。中継の YAHOO_APPID を確かめてください。'],
     fetch: ['network', '中継からYahoo!につながりませんでした。少し待ってからもう一度試してください。'],
+    nogemini: ['nogemini', '写真から読むには、中継のスクリプト プロパティに GEMINI_KEY を入れてください。'],
+    noimage: ['other', '写真がうまく送れませんでした。'],
+    unreadable: ['other', '写真から商品名を読み取れませんでした。文字が大きく写るように撮り直してください。'],
+    gemini_429: ['busy', '今日は写真から読める回数を使い切ったようです。時間をおいて試してください。'],
+    gemini_400: ['auth', 'Geminiに断られました。GEMINI_KEY と GEMINI_MODEL を確かめてください。'],
+    gemini_403: ['auth', 'GeminiのAPIキーが使えない状態のようです。GEMINI_KEY を確かめてください。'],
+    gemini_404: ['auth', 'Geminiのモデルが見つかりません。中継の GEMINI_MODEL を確かめてください。'],
   };
+
+  // 商品の写真から名前を読む（中継経由でGemini）：[{name, genre, brand, rawName}]
+  async function readPhoto(dataUrl, cfg) {
+    if (!cfg || !cfg.url || !cfg.token) throw new LookupError('nokey', '調べるための中継がまだ設定されていません。');
+    let res;
+    try {
+      // text/plain にすると、ブラウザの事前確認なしでGoogle Apps Scriptに送れる
+      res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ token: cfg.token, image: String(dataUrl).replace(/^data:image\/\w+;base64,/, '') }) });
+    } catch (e) {
+      throw new LookupError('network', '中継につながりませんでした。電波の状態を確かめてください。');
+    }
+    let body;
+    try { body = await res.json(); } catch (e) {
+      throw new LookupError('auth', '中継が写真の読み取りに対応していないようです。中継のプログラムを新しくして、デプロイし直してください。');
+    }
+    if (body.error) {
+      const [kind, msg] = ERRORS[body.error] || ['other', `写真の読み取りでエラーが出ました（${body.error}）。`];
+      throw new LookupError(kind, msg);
+    }
+    return (body.items || []).filter((it) => it.name).map((it) => ({ name: String(it.name).trim(), image: '', genre: it.genre || '', brand: it.brand || '', rawName: String(it.name) }));
+  }
 
   // JANコードから候補を返す：[{name, image, genre, brand, rawName}]
   async function lookup(jan, cfg) {
@@ -173,5 +202,5 @@
     return out.slice(0, 6);
   }
 
-  window.StockBarcode = { validJan, scan, lookup, LookupError, cleanName };
+  window.StockBarcode = { validJan, scan, lookup, readPhoto, LookupError, cleanName };
 })();

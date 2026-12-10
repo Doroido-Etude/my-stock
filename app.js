@@ -206,7 +206,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10r';
+  const APP_VERSION = '2026-12-10s';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -659,7 +659,13 @@
         const list = await B.lookup(jan, keys);
         const loading = $('#janLoading'); if (loading) loading.remove();
         if (list.length === 0) {
-          janResult.insertAdjacentHTML('beforeend', `<p class="note">Yahoo!ショッピングでは見つかりませんでした。</p>${googleBtn(jan)}`);
+          janResult.insertAdjacentHTML('beforeend', `<p class="note">Yahoo!ショッピングでは見つかりませんでした。</p>
+            <label class="btn" style="text-align:center">📷 パッケージを撮って名前を読む
+              <input type="file" accept="image/*" capture="environment" id="readPhotoInput" hidden>
+            </label>
+            <div id="readPhotoResult"></div>
+            ${googleBtn(jan)}`);
+          $('#readPhotoInput').addEventListener('change', (ev) => readFromPhoto(ev.target.files[0], keys));
           return;
         }
         janResult.insertAdjacentHTML('beforeend', `
@@ -686,6 +692,30 @@
         const loading = $('#janLoading'); if (loading) loading.remove();
         const msg = e instanceof B.LookupError ? e.message : '調べている途中でエラーが出ました。';
         janResult.insertAdjacentHTML('beforeend', `<p class="note warn-text">${esc(msg)}${e.kind === 'auth' || e.kind === 'nokey' ? ' <a href="#relay">設定を開く</a>' : ''}</p>`);
+      }
+    }
+    // パッケージの写真から名前を読み、名前・種類・写真を入れる
+    async function readFromPhoto(file, keys) {
+      if (!file) return;
+      const out = $('#readPhotoResult');
+      out.innerHTML = '<p class="note">写真から読んでいます…</p>';
+      try {
+        const big = await shrinkImage(file, 1024);
+        const list = await B.readPhoto(big, keys);
+        if (!list.length) throw new B.LookupError('other', '写真から商品名を読み取れませんでした。');
+        const c = list[0];
+        $('#name').value = c.name;
+        const g = L.guessCategory(c.genre, c.name);
+        if (g && !catTouched) {
+          $('#category').value = g.id;
+          $('#category').dispatchEvent(new Event('change'));
+          catTouched = false;
+        }
+        if (!photo) { photo = await shrinkImage(file, 480); showPhoto(); }
+        out.innerHTML = '';
+        $('#name').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } catch (e) {
+        out.innerHTML = `<p class="note warn-text">${esc(e instanceof B.LookupError ? e.message : '写真を読みこめませんでした。')}</p>`;
       }
     }
     let formMark = item ? item.mark || '' : '';
