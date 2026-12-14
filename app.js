@@ -219,7 +219,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-10y';
+  const APP_VERSION = '2026-12-14a';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
@@ -402,7 +402,7 @@
       <div class="panel">
         <button type="button" class="btn big-scan" id="chkScan">📷 バーコードを読み取る</button>
         <div class="row" style="margin-top:10px">
-          <input id="chkJan" inputmode="numeric" pattern="[0-9]*" maxlength="13" placeholder="番号を手で入れる" style="flex:2">
+          <input id="chkJan" inputmode="numeric" pattern="[0-9]*" maxlength="14" placeholder="番号を手で入れる" style="flex:2">
           <button type="button" class="btn sub" id="chkGo" style="margin:0;flex:1">調べる</button>
         </div>
       </div>
@@ -424,9 +424,12 @@
     })).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 3).map((x) => x.i);
   }
 
-  async function checkJan(jan, out) {
+  async function checkJan(raw, out) {
     const B = window.StockBarcode;
-    if (!B.validJan(jan)) { out.innerHTML = '<div class="verdict ng">JANコードの形が正しくありません。</div>'; return; }
+    const n = B.toJan(raw);
+    if (!n) { out.innerHTML = '<div class="verdict ng">バーコードの番号が正しくありません。</div>'; return; }
+    const jan = n.jan;
+    if ($('#chkJan')) $('#chkJan').value = jan;
     const stockLine = (item) => { const d = describe(item); return `<div class="meta">${esc(d.when)}</div>`; };
     const itemBlock = (item) => `<a class="card" href="#item/${item.id}">${thumbHtml(item, 'thumb')}<div class="info"><div class="name">${esc(item.name)}</div>${stockLine(item)}</div></a>`;
 
@@ -471,7 +474,7 @@
         <div class="usual-grid">${matches.map(usualCardHtml).join('')}</div>
         <a class="btn sub" href="#new/${jan}">これも新しく登録する</a>${credit}`;
     } else {
-      out.innerHTML = `<div class="verdict info">登録されていない商品です</div>${scannedHtml}
+      out.innerHTML = `<div class="verdict info">登録されていない商品です</div>${n.fromCase && !found ? '<p class="note warn-text">箱（ケース）のバーコードのようです。中の商品のバーコードを読んでください。</p>' : ''}${scannedHtml}
         ${found ? '' : `<p class="note">${cfg.url ? 'Yahoo!ショッピングでは見つかりませんでした。' : '調べ先が未設定なので、商品名は分かりません。'}</p>`}
         ${found ? '' : googleBtn(jan)}
         <a class="btn sub" href="#new/${jan}">この商品を登録する</a>${found ? credit : ''}`;
@@ -614,7 +617,7 @@
         <button type="button" class="btn" id="scanBtn" style="margin-top:0">📷 バーコードを読み取る</button>
         <label for="jan">JANコード</label>
         <div class="row" style="align-items:stretch">
-          <input id="jan" inputmode="numeric" pattern="[0-9]*" maxlength="13" value="${esc(item && item.jan ? item.jan : (presetJan || ''))}" placeholder="例：4901234567894" style="flex:2">
+          <input id="jan" inputmode="numeric" pattern="[0-9]*" maxlength="14" value="${esc(item && item.jan ? item.jan : (presetJan || ''))}" placeholder="例：4901234567894" style="flex:2">
           <button type="button" class="btn sub" id="janSearch" style="margin:0;flex:1">調べる</button>
         </div>
         <div id="janResult"></div>
@@ -696,10 +699,14 @@
     const janResult = $('#janResult');
     async function searchJan(jan) {
       janResult.innerHTML = '';
-      if (!B.validJan(jan)) {
-        janResult.innerHTML = '<p class="note warn-text">JANコードの形が正しくありません（8けたか13けた）。</p>';
+      const n = B.toJan(jan);
+      if (!n) {
+        janResult.innerHTML = '<p class="note warn-text">バーコードの番号が正しくありません。</p>';
         return;
       }
+      jan = n.jan;
+      $('#jan').value = jan;
+      const caseHint = n.fromCase ? '<p class="note warn-text">箱（ケース）のバーコードのようです。中の商品のバーコードを読んでください。</p>' : '';
       const dup = data.items.find((i) => i.jan === jan && (!item || i.id !== item.id));
       if (dup) {
         janResult.innerHTML += `<p class="note warn-text">このバーコードは「${esc(dup.name)}」で登録済みです${dup.archived ? '（アーカイブ中）' : ''}${isNg(dup) ? '（NG）' : ''}。<a href="#item/${dup.id}">その商品を開く</a></p>`;
@@ -714,7 +721,7 @@
         const list = await B.lookup(jan, keys);
         const loading = $('#janLoading'); if (loading) loading.remove();
         if (list.length === 0) {
-          janResult.insertAdjacentHTML('beforeend', `<p class="note">Yahoo!ショッピングでは見つかりませんでした。</p>
+          janResult.insertAdjacentHTML('beforeend', `<p class="note">Yahoo!ショッピングでは見つかりませんでした。</p>${caseHint}
             <label class="btn" style="text-align:center">📷 パッケージを撮って名前を読む
               <input type="file" accept="image/*" capture="environment" id="readPhotoInput" hidden>
             </label>
@@ -828,7 +835,7 @@
         daysPerUnit: dpu > 0 ? dpu : null,
         reorderAt: $('#reorder').value.trim() !== '' && parseFloat($('#reorder').value) >= 0 ? L.roundHalf(parseFloat($('#reorder').value)) : null,
         photo,
-        jan: window.StockBarcode.validJan($('#jan').value.trim()) ? $('#jan').value.trim() : (item && item.jan) || '',
+        jan: (window.StockBarcode.toJan($('#jan').value.trim()) || {}).jan || (item && item.jan) || '',
         mark: formMark,
         private: $('#private').checked || undefined,
       };

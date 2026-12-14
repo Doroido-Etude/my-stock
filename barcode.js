@@ -3,14 +3,30 @@
   'use strict';
 
   // ---------- JANコードの確認 ----------
-  function validJan(code) {
-    if (!/^(\d{8}|\d{13})$/.test(code)) return false;
-    const d = code.split('').map(Number);
-    const check = d.pop();
+  // チェックデジット（最後の1けた）を計算する。8・12・13・14けた共通
+  function checkDigit(body) {
     let sum = 0;
     // 右から数えて奇数桁×3、偶数桁×1
-    d.reverse().forEach((n, i) => { sum += i % 2 === 0 ? n * 3 : n; });
-    return (10 - (sum % 10)) % 10 === check;
+    body.split('').map(Number).reverse().forEach((n, i) => { sum += i % 2 === 0 ? n * 3 : n; });
+    return String((10 - (sum % 10)) % 10);
+  }
+  const okCheck = (code) => checkDigit(code.slice(0, -1)) === code.slice(-1);
+  function validJan(code) {
+    return /^(\d{8}|\d{13})$/.test(code) && okCheck(code);
+  }
+  // 8・12・13・14けたのバーコードを、調べるのに使うJANコード（8か13けた）にそろえる。
+  // 12けた（アメリカなどのUPC）は頭に0を付ける。14けた（箱・ケースのコード）は、
+  // 先頭の1けた（箱の印）を外して中の商品のコードに直す。読めない形なら null。
+  function toJan(raw) {
+    const code = String(raw || '').replace(/[^0-9]/g, '');
+    if (!/^(\d{8}|\d{12}|\d{13}|\d{14})$/.test(code) || !okCheck(code)) return null;
+    if (code.length === 12) return { jan: `0${code}`, fromCase: false };
+    if (code.length === 14) {
+      if (code[0] === '0') return { jan: code.slice(1), fromCase: false };
+      const body = code.slice(1, 13);
+      return { jan: body + checkDigit(body), fromCase: true };
+    }
+    return { jan: code, fromCase: false };
   }
 
   // ---------- カメラで読み取る ----------
@@ -41,8 +57,10 @@
       }
       // 読み違い防止：正しいJANを2回続けて同じ値で読めたら確定
       let lastCode = '';
-      function found(code) {
-        if (!validJan(code)) return;
+      function found(raw) {
+        const n = toJan(raw);
+        if (!n) return;
+        const code = raw.replace(/[^0-9]/g, '');
         if (code === lastCode) {
           if (navigator.vibrate) navigator.vibrate(80);
           finish(code);
@@ -63,7 +81,7 @@
         if ('BarcodeDetector' in window) {
           try {
             const formats = await window.BarcodeDetector.getSupportedFormats();
-            if (formats.includes('ean_13')) native = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8'] });
+            if (formats.includes('ean_13')) native = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'itf'].filter((f) => formats.includes(f)) });
           } catch (e) { native = null; }
         }
         try {
@@ -86,7 +104,7 @@
             if (done) return;
             const ZX = window.ZXing;
             const hints = new Map();
-            hints.set(ZX.DecodeHintType.POSSIBLE_FORMATS, [ZX.BarcodeFormat.EAN_13, ZX.BarcodeFormat.EAN_8]);
+            hints.set(ZX.DecodeHintType.POSSIBLE_FORMATS, [ZX.BarcodeFormat.EAN_13, ZX.BarcodeFormat.EAN_8, ZX.BarcodeFormat.UPC_A, ZX.BarcodeFormat.ITF]);
             zxReader = new ZX.BrowserMultiFormatReader(hints, 150);
             await zxReader.decodeFromConstraints(constraints, video, (result) => {
               if (result) found(result.getText());
@@ -225,5 +243,5 @@
     return list;
   }
 
-  window.StockBarcode = { validJan, scan, lookup, readPhoto, readPage, LookupError, cleanName };
+  window.StockBarcode = { validJan, toJan, scan, lookup, readPhoto, readPage, LookupError, cleanName };
 })();
