@@ -119,7 +119,9 @@
     if (recent.length > 0) {
       rate = recent.reduce((s, r) => s + r.rate, 0) / recent.length;
       basis = { kind: 'actual', count: recent.length };
-    } else {
+    }
+    // 記録の上で減っていない（同じ数を続けて入れた等）ときは、目安の日数で計算する
+    if (!(rate > 0)) {
       const days = item.daysPerUnit > 0 ? item.daysPerUnit : categoryById(item.category).daysPerUnit;
       rate = 1 / days;
       basis = { kind: 'default', daysPerUnit: days, custom: item.daysPerUnit > 0 };

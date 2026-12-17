@@ -219,7 +219,7 @@
   const editIcon = $('#editIcon');
   const archiveIcon = $('#archiveIcon');
   const APP_NAME = 'my-stock';
-  const APP_VERSION = '2026-12-14a';
+  const APP_VERSION = '2026-12-17a';
   const LAST_LIST = 'stock-goyomi-lastlist';
 
   const tabs = $('#tabs');
